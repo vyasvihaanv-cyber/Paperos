@@ -63,10 +63,13 @@ function LibraryView.build(shell, content_w, content_h)
         state.view_mode = settings.default_library_view or "grid"
     end
 
-    local scan = Data:scanLibrary(state.current_dir, {
-        filter = state.filter,
-        sort = state.sort,
-    }, settings)
+    local has_query = (state.search_query and state.search_query ~= "")
+    local scan = has_query
+        and Data:searchLibraryRecursive(state.current_dir, state.search_query, settings)
+        or Data:scanLibrary(state.current_dir, {
+            filter = state.filter,
+            sort = state.sort,
+        }, settings)
     state.current_dir = scan.dir
 
     local cols, rows, grid_per_page = resolve_grid_dims(settings)
@@ -82,39 +85,69 @@ function LibraryView.build(shell, content_w, content_h)
     for _, f in ipairs(FILTERS) do
         table.insert(filter_row, Components.PillBadge{
             text = f.label,
-            filled = (state.filter == f.id),
+            filled = (not has_query and state.filter == f.id),
             font_size = 10,
             pad_v = 3,
-            pad_h = 7,
+            pad_h = 6,
             on_tap = function()
+                state.search_query = ""
                 state.filter = f.id
                 state.page = 1
                 shell:rebuild()
             end,
         })
-        table.insert(filter_row, HorizontalSpan:new{ width = Theme:s(4) })
+        table.insert(filter_row, HorizontalSpan:new{ width = Theme:s(3) })
     end
 
     local actions_row = HorizontalGroup:new{
         align = "center",
         Components.PillBadge{
-            text = "Sort: " .. (SORT_LABELS[state.sort] or "Recent"),
+            text = has_query and ("Find: " .. state.search_query:sub(1, 6)) or "Search",
+            filled = has_query,
+            subtle = not has_query,
+            font_size = 10,
+            pad_v = 3,
+            pad_h = 6,
+            on_tap = function()
+                if plugin and plugin.showKeyboardSearch then
+                    plugin:showKeyboardSearch(state.search_query, function(q)
+                        state.search_query = q or ""
+                        state.page = 1
+                        shell:rebuild()
+                    end)
+                end
+            end,
+        },
+        HorizontalSpan:new{ width = Theme:s(4) },
+        not settings.lockdown_mode and Components.PillBadge{
+            text = "OPDS",
             subtle = true,
             font_size = 10,
             pad_v = 3,
-            pad_h = 8,
+            pad_h = 6,
+            on_tap = function()
+                shell:openSettingsSubview("opds")
+            end,
+        } or HorizontalSpan:new{ width = Theme:s(1) },
+        HorizontalSpan:new{ width = Theme:s(4) },
+        Components.PillBadge{
+            text = SORT_LABELS[state.sort] or "Recent",
+            subtle = true,
+            font_size = 10,
+            pad_v = 3,
+            pad_h = 6,
             on_tap = function()
                 state.sort = next_sort(state.sort)
                 state.page = 1
                 shell:rebuild()
             end,
         },
-        HorizontalSpan:new{ width = Theme:s(5) },
+        HorizontalSpan:new{ width = Theme:s(4) },
         Components.PillBadge{
             text = (state.view_mode == "grid") and "List" or "Grid",
             font_size = 10,
             pad_v = 3,
-            pad_h = 8,
+            pad_h = 6,
             on_tap = function()
                 state.view_mode = (state.view_mode == "grid") and "list" or "grid"
                 state.page = 1
@@ -124,7 +157,7 @@ function LibraryView.build(shell, content_w, content_h)
     }
 
     local toolbar_h = Theme:s(32)
-    local left_bar_w = math.floor(inner_w * 0.64)
+    local left_bar_w = math.floor(inner_w * 0.56)
     local toolbar = HorizontalGroup:new{
         align = "center",
         LeftContainer:new{
@@ -137,13 +170,28 @@ function LibraryView.build(shell, content_w, content_h)
         },
     }
 
-    -- 2. Folder / Zen Root Lock Strip
+    -- 2. Folder / Search / Zen Root Lock Strip
     local path_strip_h = Theme:s(24)
-    local dir_label = scan.at_root and "Library Root" or (scan.dir:match("([^/]+)$") or scan.dir)
+    local dir_label = has_query
+        and string.format("Search: \"%s\" (%d)", state.search_query, scan.book_count)
+        or (scan.at_root and "Library Root" or (scan.dir:match("([^/]+)$") or scan.dir))
     local path_left = HorizontalGroup:new{
         align = "center",
     }
-    if scan.can_go_up then
+    if has_query then
+        table.insert(path_left, Components.PillBadge{
+            text = "Clear Search",
+            font_size = 10,
+            pad_v = 2,
+            pad_h = 8,
+            on_tap = function()
+                state.search_query = ""
+                state.page = 1
+                shell:rebuild()
+            end,
+        })
+        table.insert(path_left, HorizontalSpan:new{ width = Theme:s(8) })
+    elseif scan.can_go_up then
         table.insert(path_left, Components.PillBadge{
             text = "<- Up",
             font_size = 10,

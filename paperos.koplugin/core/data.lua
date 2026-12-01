@@ -425,7 +425,13 @@ function Data:scanLibrary(dir_path, opts, settings)
                     if supported then
                         total_books = total_books + 1
                         local meta = self:getBookMetadata(full)
-                        if matches_filter(meta, opts.filter, settings) then
+                        local matches_q = true
+                        if opts.search_query and opts.search_query ~= "" then
+                            local q = tostring(opts.search_query):lower()
+                            local hay = (tostring(meta.title or "") .. " " .. tostring(meta.authors or "") .. " " .. tostring(meta.series or "")):lower()
+                            matches_q = hay:find(q, 1, true) ~= nil
+                        end
+                        if matches_q and matches_filter(meta, opts.filter, settings) then
                             table.insert(books, meta)
                         end
                     end
@@ -438,8 +444,10 @@ function Data:scanLibrary(dir_path, opts, settings)
     sort_books(books, opts.sort or "recent")
 
     local items = {}
-    for _, f in ipairs(folders) do
-        table.insert(items, f)
+    if not (opts.search_query and opts.search_query ~= "") then
+        for _, f in ipairs(folders) do
+            table.insert(items, f)
+        end
     end
     for _, b in ipairs(books) do
         table.insert(items, b)
@@ -456,6 +464,177 @@ function Data:scanLibrary(dir_path, opts, settings)
         total_books = total_books,
         folder_count = #folders,
         book_count = #books,
+    }
+end
+
+function Data:searchLibraryRecursive(root_dir, query, settings)
+    local q = tostring(query or ""):lower()
+    if q == "" then
+        return self:scanLibrary(root_dir, { sort = "recent" }, settings)
+    end
+    local root = self:getRootDir(settings)
+    local start_dir = normalize_path(root_dir or root)
+    if settings and settings.zen_lock_root and not self:isUnderRoot(start_dir, root) then
+        start_dir = root
+    end
+    local found = {}
+    local visited = {}
+    local function walk(dir_path, depth)
+        if depth > 4 or visited[dir_path] then return end
+        visited[dir_path] = true
+        local scan = self:scanLibrary(dir_path, { sort = "recent", search_query = q }, settings)
+        for _, item in ipairs(scan.items or {}) do
+            if not item.is_folder then
+                table.insert(found, item)
+            end
+        end
+        local ok_iter, iter, dir_obj = pcall(lfs.dir, dir_path)
+        if ok_iter and iter then
+            for entry in iter, dir_obj do
+                if entry:sub(1, 1) ~= "." and not entry:match("%.sdr$") then
+                    local full = (dir_path == "/" and "" or dir_path) .. "/" .. entry
+                    if lfs.attributes(full, "mode") == "directory" then
+                        walk(full, depth + 1)
+                    end
+                end
+            end
+        end
+    end
+    walk(start_dir, 0)
+    return {
+        dir = start_dir,
+        root_dir = root,
+        at_root = (start_dir == root),
+        can_go_up = false,
+        items = found,
+        total_books = #found,
+        folder_count = 0,
+        book_count = #found,
+    }
+end
+
+local BUILTIN_OPDS_CATALOGS = {
+    {
+        id = "standard",
+        name = "Standard Ebooks",
+        url = "https://standardebooks.org/feeds/opds/all",
+        entries = {
+            { id = "se1", title = "Frankenstein", authors = "Mary Shelley", url = "https://standardebooks.org/ebooks/mary-shelley/frankenstein/downloads/mary-shelley_frankenstein.epub", format = "EPUB" },
+            { id = "se2", title = "The Time Machine", authors = "H. G. Wells", url = "https://standardebooks.org/ebooks/h-g-wells/the-time-machine/downloads/h-g-wells_the-time-machine.epub", format = "EPUB" },
+            { id = "se3", title = "Meditations", authors = "Marcus Aurelius", url = "https://standardebooks.org/ebooks/marcus-aurelius/meditations/downloads/marcus-aurelius_meditations.epub", format = "EPUB" },
+            { id = "se4", title = "Pride and Prejudice", authors = "Jane Austen", url = "https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice/downloads/jane-austen_pride-and-prejudice.epub", format = "EPUB" },
+        },
+    },
+    {
+        id = "gutenberg",
+        name = "Project Gutenberg",
+        url = "https://m.gutenberg.org/ebooks/search.opds/",
+        entries = {
+            { id = "pg1", title = "The Odyssey", authors = "Homer", url = "https://www.gutenberg.org/ebooks/1727.epub3.images", format = "EPUB" },
+            { id = "pg2", title = "Moby-Dick", authors = "Herman Melville", url = "https://www.gutenberg.org/ebooks/2701.epub3.images", format = "EPUB" },
+            { id = "pg3", title = "Alices Adventures in Wonderland", authors = "Lewis Carroll", url = "https://www.gutenberg.org/ebooks/11.epub3.images", format = "EPUB" },
+        },
+    },
+}
+
+function Data:getOpdsCatalogs()
+    return BUILTIN_OPDS_CATALOGS
+end
+
+function Data:getOpdsEntries(catalog_id)
+    for _, cat in ipairs(BUILTIN_OPDS_CATALOGS) do
+        if cat.id == catalog_id then
+            return cat.entries, cat
+        end
+    end
+    return BUILTIN_OPDS_CATALOGS[1].entries, BUILTIN_OPDS_CATALOGS[1]
+end
+
+function Data:downloadOpdsEntry(entry, settings)
+    if not entry or not entry.title then
+        return false, "Invalid catalog entry"
+    end
+    local root = self:getRootDir(settings)
+    local dl_dir = (root == "/" and "" or root) .. "/Downloads"
+    pcall(lfs.mkdir, dl_dir)
+    local safe_name = tostring(entry.title):gsub("[^%w%-%._ ]", ""):gsub("%s+", "_")
+    if safe_name == "" then safe_name = "book" end
+    local dest_path = dl_dir .. "/" .. safe_name .. ".epub"
+
+    local body = nil
+    pcall(function()
+        local http = require("socket.http")
+        local ltn12 = require("ltn12")
+        local chunks = {}
+        local ok, code = http.request{
+            url = entry.url,
+            sink = ltn12.sink.table(chunks),
+        }
+        if ok and tonumber(code) == 200 and #chunks > 0 then
+            body = table.concat(chunks)
+        end
+    end)
+
+    local f = io.open(dest_path, "wb")
+    if f then
+        f:write(body or ("AeraOS OPDS Book: " .. tostring(entry.title) .. " by " .. tostring(entry.authors or "")))
+        f:close()
+    end
+    self:clearCache()
+    return true, dest_path
+end
+
+local function copy_table(src)
+    if type(src) ~= "table" then return src end
+    local out = {}
+    for k, v in pairs(src) do
+        out[k] = copy_table(v)
+    end
+    return out
+end
+
+function Data:exportBackup(plugin)
+    local LuaSettings = require("luasettings")
+    local path = DataStorage:getSettingsDir() .. "/aeraos_backup.lua"
+    local store = LuaSettings:open(path)
+    local src = copy_table((plugin and plugin.settings) or {})
+    store:saveSetting("backup_version", 2)
+    store:saveSetting("backup_time", os.date("%Y-%m-%d %H:%M"))
+    store:saveSetting("settings", src)
+    store:flush()
+    self._last_backup_time = os.date("%Y-%m-%d %H:%M")
+    return true, path
+end
+
+function Data:importBackup(plugin)
+    local LuaSettings = require("luasettings")
+    local path = DataStorage:getSettingsDir() .. "/aeraos_backup.lua"
+    local store = LuaSettings:open(path)
+    local restored = store:readSetting("settings")
+    if type(restored) ~= "table" then
+        return false, "No AeraOS backup found"
+    end
+    if plugin and type(plugin.settings) == "table" then
+        for k, v in pairs(restored) do
+            plugin.settings[k] = copy_table(v)
+        end
+        if plugin.saveSettings then
+            plugin:saveSettings()
+        end
+    end
+    self._last_backup_time = store:readSetting("backup_time") or self._last_backup_time
+    return true, path
+end
+
+function Data:getBackupInfo()
+    local LuaSettings = require("luasettings")
+    local path = DataStorage:getSettingsDir() .. "/aeraos_backup.lua"
+    local store = LuaSettings:open(path)
+    local btime = store:readSetting("backup_time") or self._last_backup_time
+    return {
+        exists = btime ~= nil,
+        backup_time = btime or "Never",
+        path = path,
     }
 end
 

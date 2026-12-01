@@ -12,6 +12,7 @@ local VerticalSpan = require("ui/widget/verticalspan")
 
 local Actions = require("core/actions")
 local Components = require("ui/components")
+local Data = require("core/data")
 local Hardware = require("core/hardware")
 local Refresh = require("core/refresh")
 local Theme = require("core/theme")
@@ -20,6 +21,23 @@ local SettingsView = {}
 
 local GOAL_STEPS = { 15, 30, 45, 60 }
 local FLASH_STEPS = { 8, 12, 20, 0 } -- 0 = Manual Only
+local AUTO_SLEEP_STEPS = { 5, 10, 15, 30, 0 }
+local WIFI_OFF_STEPS = { 2, 5, 10, 0 }
+local GESTURE_CORNER_OPTS = { "quick_controls", "bookmark", "night", "frontlight", "none" }
+local GESTURE_SWIPE_OPTS = { "reader_hud", "controls", "library", "none" }
+local GESTURE_HW_OPTS = { "page_turn", "inverted", "frontlight" }
+local GESTURE_LABELS = {
+    quick_controls = "Quick Controls",
+    bookmark = "Bookmark",
+    night = "Night Mode",
+    frontlight = "Frontlight",
+    none = "Off",
+    reader_hud = "Reader HUD",
+    controls = "Quick Controls",
+    library = "Open Library",
+    page_turn = "Page Turn",
+    inverted = "Inverted Keys",
+}
 local UI_FONTS = { "sans", "serif", "compact" }
 local UI_FONT_LABELS = { sans = "Clean Sans", serif = "Book Serif", compact = "Compact" }
 local WALLPAPERS = { "none", "dots", "grid", "waves" }
@@ -458,123 +476,144 @@ local function build_appearance_subview(shell, content_w)
     }
 end
 
-local function build_focus_cfg_subview(shell, content_w)
+local function build_focus_cfg_subview(shell, content_w, content_h)
     local plugin = shell.plugin
     local settings = plugin.settings
     local pad_x = Theme:s(16)
     local inner_w = content_w - pad_x * 2
     local row_inner_w = inner_w - Theme:s(24)
 
-    local function divider()
-        return LineWidget:new{
-            dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) },
-            background = Theme.border_light,
-        }
-    end
-
     local flash_label = (settings.flash_every_n == 0)
         and "Manual"
         or string.format("Every %d", settings.flash_every_n or 12)
+    local timers = Hardware:getPowerTimers(settings)
+    local sleep_label = (timers.auto_sleep_mins == 0) and "Off" or string.format("%dm", timers.auto_sleep_mins)
+    local wifi_off_label = (timers.wifi_auto_off_mins == 0) and "Off" or string.format("%dm", timers.wifi_auto_off_mins)
+    local ss_info = Hardware:verifyScreensaver()
 
-    local card = Components.CardFrame{
-        padding = 0,
-        child = VerticalGroup:new{
-            align = "left",
-            make_setting_row(
-                row_inner_w,
-                "Incognito Mode",
-                "Pause reading history & stats tracking",
-                settings.incognito_mode and "ON" or "OFF",
-                settings.incognito_mode,
-                function()
-                    plugin:toggleSetting("incognito_mode")
-                    shell:rebuild()
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Lockdown Mode",
-                "2x2 big grid, lock context menu & reader HUD",
-                settings.lockdown_mode and "LOCKED" or "OFF",
-                settings.lockdown_mode,
-                function()
-                    local locked = plugin:toggleSetting("lockdown_mode")
-                    if locked then
-                        plugin:setSetting("zen_lock_root", true)
-                    end
-                    shell:rebuild()
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Lighting Schedule",
-                "Sync frontlight/warmth with Night Mode or time",
-                SCHEDULE_LABELS[settings.lighting_schedule or "off"] or "Off",
-                (settings.lighting_schedule ~= nil and settings.lighting_schedule ~= "off"),
-                function()
-                    local next_sc = next_in_cycle(SCHEDULES, settings.lighting_schedule or "off")
-                    plugin:setSetting("lighting_schedule", next_sc)
-                    Hardware:applyLightingSchedule(next_sc)
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Daily Reading Goal",
-                "Target daily minutes shown on Home",
-                string.format("%d min", settings.daily_goal_mins or 30),
-                true,
-                function()
-                    local next_val = next_in_cycle(GOAL_STEPS, settings.daily_goal_mins or 30)
-                    plugin:setSetting("daily_goal_mins", next_val)
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Launch AeraOS on Startup",
-                "Open AeraOS Home automatically instead of file list",
-                settings.launch_on_start and "ON" or "OFF",
-                settings.launch_on_start,
-                function()
-                    plugin:toggleSetting("launch_on_start")
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Minimalist Reader HUD",
-                "Swipe up or tap top-center inside a book",
-                settings.minimal_reader and "ON" or "OFF",
-                settings.minimal_reader,
-                function()
-                    plugin:toggleSetting("minimal_reader")
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Anti-Ghost Full Flash",
-                "Automatic full screen clear cadence",
-                flash_label,
-                false,
-                function()
-                    local next_f = next_in_cycle(FLASH_STEPS, settings.flash_every_n or 12)
-                    plugin:setSetting("flash_every_n", next_f)
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
+    local rows_spec = {
+        {
+            "Incognito Mode", "Pause reading history & stats tracking",
+            settings.incognito_mode and "ON" or "OFF", settings.incognito_mode,
+            function() plugin:toggleSetting("incognito_mode"); shell:rebuild() end,
+        },
+        {
+            "Lockdown Mode", "2x2 big grid, lock context menu & reader HUD",
+            settings.lockdown_mode and "LOCKED" or "OFF", settings.lockdown_mode,
+            function()
+                local locked = plugin:toggleSetting("lockdown_mode")
+                if locked then plugin:setSetting("zen_lock_root", true) end
+                shell:rebuild()
+            end,
+        },
+        {
+            "Auto-Sleep Timer", "Sleep device automatically when idle",
+            sleep_label, timers.auto_sleep_mins > 0,
+            function()
+                local next_m = next_in_cycle(AUTO_SLEEP_STEPS, timers.auto_sleep_mins)
+                Hardware:setPowerTimer(settings, "sleep", next_m)
+                plugin:saveSettings()
+                shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+            end,
+        },
+        {
+            "Wi-Fi Auto-Off Timer", "Disable Wi-Fi automatically to save battery",
+            wifi_off_label, timers.wifi_auto_off_mins > 0,
+            function()
+                local next_w = next_in_cycle(WIFI_OFF_STEPS, timers.wifi_auto_off_mins)
+                Hardware:setPowerTimer(settings, "wifi", next_w)
+                plugin:saveSettings()
+                shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+            end,
+        },
+        {
+            "Verify Sleep Screen", "Test KOReader screensaver over AeraOS",
+            ss_info.status, ss_info.ok,
+            function() Hardware:triggerSleep() end,
+        },
+        {
+            "Lighting Schedule", "Sync frontlight/warmth with Night Mode or time",
+            SCHEDULE_LABELS[settings.lighting_schedule or "off"] or "Off",
+            (settings.lighting_schedule ~= nil and settings.lighting_schedule ~= "off"),
+            function()
+                local next_sc = next_in_cycle(SCHEDULES, settings.lighting_schedule or "off")
+                plugin:setSetting("lighting_schedule", next_sc)
+                Hardware:applyLightingSchedule(next_sc)
+                shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+            end,
+        },
+        {
+            "Daily Reading Goal", "Target daily minutes shown on Home",
+            string.format("%d min", settings.daily_goal_mins or 30), true,
+            function()
+                local next_val = next_in_cycle(GOAL_STEPS, settings.daily_goal_mins or 30)
+                plugin:setSetting("daily_goal_mins", next_val)
+                shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+            end,
+        },
+        {
+            "Launch AeraOS on Startup", "Open AeraOS Home instead of file browser",
+            settings.launch_on_start and "ON" or "OFF", settings.launch_on_start,
+            function() plugin:toggleSetting("launch_on_start"); shell:rebuild(true); Refresh:fast(shell, shell.dimen) end,
+        },
+        {
+            "Minimalist Reader HUD", "Swipe up or tap top-center inside a book",
+            settings.minimal_reader and "ON" or "OFF", settings.minimal_reader,
+            function() plugin:toggleSetting("minimal_reader"); shell:rebuild(true); Refresh:fast(shell, shell.dimen) end,
+        },
+        {
+            "Anti-Ghost Full Flash", "Automatic full screen clear cadence",
+            flash_label, false,
+            function()
+                local next_f = next_in_cycle(FLASH_STEPS, settings.flash_every_n or 12)
+                plugin:setSetting("flash_every_n", next_f)
+                shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+            end,
+        },
+    }
+
+    local avail_h = math.max(Theme:s(160), (content_h or Theme:s(460)) - Theme:s(90))
+    local per_page = math.max(4, math.floor(avail_h / Theme:s(46)))
+    local total_pages = math.max(1, math.ceil(#rows_spec / per_page))
+    local cur_page = math.max(1, math.min(total_pages, shell.customizer_page or 1))
+    shell.customizer_page = cur_page
+
+    local s_idx = (cur_page - 1) * per_page + 1
+    local e_idx = math.min(#rows_spec, s_idx + per_page - 1)
+    local group = VerticalGroup:new{ align = "left" }
+    for idx = s_idx, e_idx do
+        local r = rows_spec[idx]
+        table.insert(group, make_setting_row(row_inner_w, r[1], r[2], r[3], r[4], r[5]))
+        if idx < e_idx then
+            table.insert(group, LineWidget:new{ dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) }, background = Theme.border_light })
+        end
+    end
+
+    local side_w = math.floor(inner_w * 0.28)
+    local footer_h = Theme:s(34)
+    local pager = HorizontalGroup:new{
+        align = "center",
+        LeftContainer:new{
+            dimen = Geom:new{ w = side_w, h = footer_h },
+            Components.PillBadge{
+                text = "< Prev", muted = (cur_page <= 1), font_size = 11, pad_v = 3, pad_h = 10,
+                on_tap = function()
+                    if cur_page > 1 then shell.customizer_page = cur_page - 1; shell:rebuild() end
+                end,
+            },
+        },
+        CenterContainer:new{
+            dimen = Geom:new{ w = inner_w - side_w * 2, h = footer_h },
+            TextWidget:new{ text = string.format("Page %d of %d", cur_page, total_pages), face = Theme:small(11), fgcolor = Theme.ink_secondary },
+        },
+        RightContainer:new{
+            dimen = Geom:new{ w = side_w, h = footer_h },
+            Components.PillBadge{
+                text = "Next >", muted = (cur_page >= total_pages), font_size = 11, pad_v = 3, pad_h = 10,
+                on_tap = function()
+                    if cur_page < total_pages then shell.customizer_page = cur_page + 1; shell:rebuild() end
+                end,
+            },
         },
     }
 
@@ -587,9 +626,11 @@ local function build_focus_cfg_subview(shell, content_w)
         background = Theme.paper,
         VerticalGroup:new{
             align = "left",
-            subview_toolbar(inner_w, "Focus modes, lighting schedules & system"),
+            subview_toolbar(inner_w, "Focus modes, battery saver timers & sleep screens"),
             VerticalSpan:new{ width = Theme:s(6) },
-            card,
+            Components.CardFrame{ padding = 0, child = group },
+            VerticalSpan:new{ width = Theme:s(8) },
+            pager,
         },
     }
 end
@@ -1126,6 +1167,360 @@ local function build_customizer_subview(shell, content_w, content_h, mode)
     }
 end
 
+local function build_opds_subview(shell, content_w, content_h)
+    local plugin = shell.plugin
+    local settings = plugin.settings
+    local pad_x = Theme:s(16)
+    local inner_w = content_w - pad_x * 2
+    local row_inner_w = inner_w - Theme:s(24)
+
+    local catalogs = Data:getOpdsCatalogs()
+    local cur_cat_id = shell.opds_catalog_id or "standard"
+    local entries = Data:getOpdsEntries(cur_cat_id)
+
+    local cat_pills = HorizontalGroup:new{ align = "center" }
+    for idx, cat in ipairs(catalogs) do
+        table.insert(cat_pills, Components.PillBadge{
+            text = cat.name,
+            filled = (cur_cat_id == cat.id),
+            font_size = 11,
+            pad_v = 3,
+            pad_h = 10,
+            on_tap = function()
+                shell.opds_catalog_id = cat.id
+                shell.opds_page = 1
+                shell:rebuild()
+            end,
+        })
+        if idx < #catalogs then
+            table.insert(cat_pills, HorizontalSpan:new{ width = Theme:s(6) })
+        end
+    end
+
+    local avail_h = math.max(Theme:s(140), (content_h or Theme:s(460)) - Theme:s(120))
+    local per_page = math.max(3, math.floor(avail_h / Theme:s(46)))
+    local total_pages = math.max(1, math.ceil(#entries / per_page))
+    local cur_page = math.max(1, math.min(total_pages, shell.opds_page or 1))
+    shell.opds_page = cur_page
+
+    local s_idx = (cur_page - 1) * per_page + 1
+    local e_idx = math.min(#entries, s_idx + per_page - 1)
+    shell._downloaded_opds = shell._downloaded_opds or {}
+
+    local group = VerticalGroup:new{ align = "left" }
+    for idx = s_idx, e_idx do
+        local entry = entries[idx]
+        local is_dl = shell._downloaded_opds[entry.id]
+        table.insert(group, make_setting_row(
+            row_inner_w,
+            entry.title,
+            string.format("%s · %s", entry.authors, entry.format or "EPUB"),
+            is_dl and "Saved" or "Download",
+            is_dl,
+            function()
+                local ok = Data:downloadOpdsEntry(entry, settings)
+                if ok then
+                    shell._downloaded_opds[entry.id] = true
+                end
+                shell:rebuild(true)
+                Refresh:fast(shell, shell.dimen)
+            end
+        ))
+        if idx < e_idx then
+            table.insert(group, LineWidget:new{ dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) }, background = Theme.border_light })
+        end
+    end
+
+    local side_w = math.floor(inner_w * 0.28)
+    local footer_h = Theme:s(34)
+    local pager = HorizontalGroup:new{
+        align = "center",
+        LeftContainer:new{
+            dimen = Geom:new{ w = side_w, h = footer_h },
+            Components.PillBadge{
+                text = "< Prev", muted = (cur_page <= 1), font_size = 11, pad_v = 3, pad_h = 10,
+                on_tap = function()
+                    if cur_page > 1 then shell.opds_page = cur_page - 1; shell:rebuild() end
+                end,
+            },
+        },
+        CenterContainer:new{
+            dimen = Geom:new{ w = inner_w - side_w * 2, h = footer_h },
+            TextWidget:new{ text = string.format("Page %d of %d", cur_page, total_pages), face = Theme:small(11), fgcolor = Theme.ink_secondary },
+        },
+        RightContainer:new{
+            dimen = Geom:new{ w = side_w, h = footer_h },
+            Components.PillBadge{
+                text = "Next >", muted = (cur_page >= total_pages), font_size = 11, pad_v = 3, pad_h = 10,
+                on_tap = function()
+                    if cur_page < total_pages then shell.opds_page = cur_page + 1; shell:rebuild() end
+                end,
+            },
+        },
+    }
+
+    return FrameContainer:new{
+        bordersize = 0,
+        padding_top = Theme:s(8),
+        padding_left = pad_x,
+        padding_right = pad_x,
+        padding_bottom = Theme:s(6),
+        background = Theme.paper,
+        VerticalGroup:new{
+            align = "left",
+            subview_toolbar(inner_w, "Download free EPUBs directly into Library/Downloads"),
+            VerticalSpan:new{ width = Theme:s(4) },
+            cat_pills,
+            VerticalSpan:new{ width = Theme:s(8) },
+            Components.CardFrame{ padding = 0, child = group },
+            VerticalSpan:new{ width = Theme:s(8) },
+            pager,
+        },
+    }
+end
+
+local function build_bluetooth_subview(shell, content_w)
+    local plugin = shell.plugin
+    local settings = plugin.settings
+    local pad_x = Theme:s(16)
+    local inner_w = content_w - pad_x * 2
+    local row_inner_w = inner_w - Theme:s(24)
+
+    local function divider()
+        return LineWidget:new{ dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) }, background = Theme.border_light }
+    end
+
+    local bt_on = Hardware:isBluetoothOn()
+    local devices = Hardware:getBluetoothDevices(settings)
+
+    local rows = VerticalGroup:new{ align = "left" }
+    table.insert(rows, make_setting_row(
+        row_inner_w,
+        "Bluetooth Radio",
+        Hardware:hasBluetooth() and "Enable wireless accessories & audio" or "Bluetooth adapter unavailable",
+        bt_on and "ON" or "OFF",
+        bt_on,
+        function()
+            Hardware:toggleBluetooth()
+            shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+        end
+    ))
+    table.insert(rows, divider())
+    table.insert(rows, make_setting_row(
+        row_inner_w,
+        "HID Bluetooth Page Turner",
+        "Accept Next/Prev clicks from BT remotes",
+        settings.bt_page_turner ~= false and "ON" or "OFF",
+        settings.bt_page_turner ~= false,
+        function()
+            plugin:toggleSetting("bt_page_turner")
+            shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+        end
+    ))
+    table.insert(rows, divider())
+    table.insert(rows, make_setting_row(
+        row_inner_w,
+        "Bluetooth Audio / VoiceOver",
+        "Speak book titles & page readout over BT",
+        settings.bt_audio_tts and "ON" or "OFF",
+        settings.bt_audio_tts,
+        function()
+            local on = plugin:toggleSetting("bt_audio_tts")
+            if on then Hardware:speakText("AeraOS Bluetooth audio active") end
+            shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+        end
+    ))
+    for _, dev in ipairs(devices) do
+        table.insert(rows, divider())
+        table.insert(rows, make_setting_row(
+            row_inner_w,
+            dev.name,
+            dev.kind or "Bluetooth Device",
+            dev.connected and "Connected" or "Connect",
+            dev.connected,
+            function()
+                Hardware:toggleBluetoothDevice(settings, dev.id)
+                plugin:saveSettings()
+                shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+            end
+        ))
+    end
+
+    return FrameContainer:new{
+        bordersize = 0,
+        padding_top = Theme:s(8),
+        padding_left = pad_x,
+        padding_right = pad_x,
+        padding_bottom = Theme:s(6),
+        background = Theme.paper,
+        VerticalGroup:new{
+            align = "left",
+            subview_toolbar(inner_w, "Manage Bluetooth radio, HID turners & BT audio"),
+            VerticalSpan:new{ width = Theme:s(6) },
+            Components.CardFrame{ padding = 0, child = rows },
+        },
+    }
+end
+
+local function build_gestures_subview(shell, content_w)
+    local plugin = shell.plugin
+    local settings = plugin.settings
+    local pad_x = Theme:s(16)
+    local inner_w = content_w - pad_x * 2
+    local row_inner_w = inner_w - Theme:s(24)
+
+    local function divider()
+        return LineWidget:new{ dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) }, background = Theme.border_light }
+    end
+
+    local tl = settings.gesture_top_left or "quick_controls"
+    local tr = settings.gesture_top_right or "bookmark"
+    local bs = settings.gesture_bottom_swipe or "reader_hud"
+    local hw = settings.gesture_hw_keys or "page_turn"
+
+    local card = Components.CardFrame{
+        padding = 0,
+        child = VerticalGroup:new{
+            align = "left",
+            make_setting_row(
+                row_inner_w,
+                "Top-Left Corner Tap",
+                "Action triggered when tapping top-left in Reader",
+                GESTURE_LABELS[tl] or tl,
+                tl ~= "none",
+                function()
+                    plugin:setSetting("gesture_top_left", next_in_cycle(GESTURE_CORNER_OPTS, tl))
+                    shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Top-Right Corner Tap",
+                "Action triggered when tapping top-right in Reader",
+                GESTURE_LABELS[tr] or tr,
+                tr ~= "none",
+                function()
+                    plugin:setSetting("gesture_top_right", next_in_cycle(GESTURE_CORNER_OPTS, tr))
+                    shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Bottom-Edge Swipe Up",
+                "Swipe up from bottom bezel across AeraOS",
+                GESTURE_LABELS[bs] or bs,
+                bs ~= "none",
+                function()
+                    plugin:setSetting("gesture_bottom_swipe", next_in_cycle(GESTURE_SWIPE_OPTS, bs))
+                    shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Hardware Page Keys",
+                "Behavior of physical Next/Prev buttons",
+                GESTURE_LABELS[hw] or hw,
+                true,
+                function()
+                    plugin:setSetting("gesture_hw_keys", next_in_cycle(GESTURE_HW_OPTS, hw))
+                    shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+                end
+            ),
+        },
+    }
+
+    return FrameContainer:new{
+        bordersize = 0,
+        padding_top = Theme:s(8),
+        padding_left = pad_x,
+        padding_right = pad_x,
+        padding_bottom = Theme:s(6),
+        background = Theme.paper,
+        VerticalGroup:new{
+            align = "left",
+            subview_toolbar(inner_w, "Customize corners, swipes & hardware page keys"),
+            VerticalSpan:new{ width = Theme:s(6) },
+            card,
+        },
+    }
+end
+
+local function build_backup_subview(shell, content_w)
+    local plugin = shell.plugin
+    local pad_x = Theme:s(16)
+    local inner_w = content_w - pad_x * 2
+    local row_inner_w = inner_w - Theme:s(24)
+
+    local function divider()
+        return LineWidget:new{ dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) }, background = Theme.border_light }
+    end
+
+    local binfo = Data:getBackupInfo()
+
+    local card = Components.CardFrame{
+        padding = 0,
+        child = VerticalGroup:new{
+            align = "left",
+            make_setting_row(
+                row_inner_w,
+                "Export AeraOS Backup",
+                "Last saved: " .. tostring(binfo.backup_time),
+                binfo.exists and "Update" or "Export",
+                true,
+                function()
+                    Data:exportBackup(plugin)
+                    shell:rebuild(true); Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Restore from Backup",
+                "Load saved layout, nav bar, favorites & stats",
+                binfo.exists and "Restore" or "Empty",
+                false,
+                function()
+                    if binfo.exists then
+                        Data:importBackup(plugin)
+                        shell:rebuild()
+                    end
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Reset UI Customizations",
+                "Restore default Nav Bar & Quick Controls",
+                "Reset",
+                false,
+                function()
+                    plugin:resetNavItems()
+                    plugin:resetQuickControls()
+                    shell:rebuild()
+                end
+            ),
+        },
+    }
+
+    return FrameContainer:new{
+        bordersize = 0,
+        padding_top = Theme:s(8),
+        padding_left = pad_x,
+        padding_right = pad_x,
+        padding_bottom = Theme:s(6),
+        background = Theme.paper,
+        VerticalGroup:new{
+            align = "left",
+            subview_toolbar(inner_w, "Export and restore AeraOS layout & favorites"),
+            VerticalSpan:new{ width = Theme:s(6) },
+            card,
+        },
+    }
+end
+
 function SettingsView.build(shell, content_w, content_h)
     if shell.settings_subview == "nav" or shell.settings_subview == "qc" then
         return build_customizer_subview(shell, content_w, content_h, shell.settings_subview)
@@ -1133,10 +1528,18 @@ function SettingsView.build(shell, content_w, content_h)
         return build_home_cfg_subview(shell, content_w)
     elseif shell.settings_subview == "library_cfg" then
         return build_library_cfg_subview(shell, content_w)
+    elseif shell.settings_subview == "opds" then
+        return build_opds_subview(shell, content_w, content_h)
     elseif shell.settings_subview == "appearance" then
         return build_appearance_subview(shell, content_w)
     elseif shell.settings_subview == "focus_cfg" or shell.settings_subview == "general" then
-        return build_focus_cfg_subview(shell, content_w)
+        return build_focus_cfg_subview(shell, content_w, content_h)
+    elseif shell.settings_subview == "bluetooth_cfg" then
+        return build_bluetooth_subview(shell, content_w)
+    elseif shell.settings_subview == "gestures_cfg" then
+        return build_gestures_subview(shell, content_w)
+    elseif shell.settings_subview == "backup_cfg" then
+        return build_backup_subview(shell, content_w)
     elseif shell.settings_subview == "device" then
         return build_device_subview(shell, content_w, content_h)
     elseif shell.settings_subview == "koreader" then
@@ -1149,108 +1552,130 @@ function SettingsView.build(shell, content_w, content_h)
     local inner_w = content_w - pad_x * 2
     local row_inner_w = inner_w - Theme:s(24)
 
-    local function divider()
-        return LineWidget:new{
-            dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) },
-            background = Theme.border_light,
-        }
-    end
-
     local nav_count = type(settings.nav_items) == "table" and #settings.nav_items or 4
     local qc_count = type(settings.qc_tiles) == "table" and #settings.qc_tiles or 6
 
-    -- Clean zero-scroll Settings Hub (Nav bar is hidden on Settings; use top <- Back)
-    local menus_card = Components.CardFrame{
-        padding = 0,
-        child = VerticalGroup:new{
-            align = "left",
-            make_setting_row(
-                row_inner_w,
-                "Home & Widgets",
-                string.format("Preset: %s · Strip: %s", HOME_PRESET_LABELS[settings.home_preset or "balanced"] or "Balanced", STRIP_LABELS[settings.strip_source or "recent"] or "Recent"),
-                "Open >",
-                false,
-                function()
-                    shell:openSettingsSubview("home_cfg")
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Library & Covers",
-                string.format("%s · %s · Cover %s", (settings.default_library_view == "list") and "List" or "Grid", settings.grid_preset or "3x2", (settings.cover_fit == "fill") and "Fill" or "Fit"),
-                "Open >",
-                false,
-                function()
-                    shell:openSettingsSubview("library_cfg")
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Appearance: Fonts & Wallpapers",
-                string.format("%s · %s", UI_FONT_LABELS[settings.ui_font or "sans"] or "Sans", WALLPAPER_LABELS[settings.wallpaper or "dots"] or "Dots"),
-                "Open >",
-                false,
-                function()
-                    shell:openSettingsSubview("appearance")
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Focus Modes & Schedules",
-                "Incognito, Lockdown, lighting schedules & startup",
-                (settings.incognito_mode or settings.lockdown_mode) and "Active >" or "Open >",
-                (settings.incognito_mode or settings.lockdown_mode),
-                function()
-                    shell:openSettingsSubview("focus_cfg")
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Customize Bottom Nav Bar",
-                "Toggle, reorder tabs & add .koplugin actions",
-                string.format("%d items >", nav_count),
-                false,
-                function()
-                    shell:openSettingsSubview("nav")
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Customize Quick Controls",
-                "Choose tiles, .koplugin actions, sliders & presets",
-                string.format("%d tiles >", qc_count),
-                false,
-                function()
-                    shell:openSettingsSubview("qc")
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Device Properties",
-                "Hardware model, DPI, battery drain & capabilities",
-                "Inspect >",
-                false,
-                function()
-                    shell:openSettingsSubview("device")
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "KOReader Built-in Options",
-                "History, Collections, OPDS, Calibre, Stats & Menu",
-                "14 tools >",
-                false,
-                function()
-                    shell:openSettingsSubview("koreader")
-                end
-            ),
+    local hub_rows = {
+        {
+            "Home & Widgets",
+            string.format("Preset: %s · Strip: %s", HOME_PRESET_LABELS[settings.home_preset or "balanced"] or "Balanced", STRIP_LABELS[settings.strip_source or "recent"] or "Recent"),
+            "Open >", false,
+            function() shell:openSettingsSubview("home_cfg") end,
+        },
+        {
+            "Library & Covers",
+            string.format("%s · %s · Cover %s", (settings.default_library_view == "list") and "List" or "Grid", settings.grid_preset or "3x2", (settings.cover_fit == "fill") and "Fill" or "Fit"),
+            "Open >", false,
+            function() shell:openSettingsSubview("library_cfg") end,
+        },
+        {
+            "OPDS Book Catalog",
+            "Browse & download EPUBs to Library",
+            "Browse >", false,
+            function() shell:openSettingsSubview("opds") end,
+        },
+        {
+            "Appearance: Fonts & Wallpapers",
+            string.format("%s · %s", UI_FONT_LABELS[settings.ui_font or "sans"] or "Sans", WALLPAPER_LABELS[settings.wallpaper or "dots"] or "Dots"),
+            "Open >", false,
+            function() shell:openSettingsSubview("appearance") end,
+        },
+        {
+            "Focus, Power & Sleep",
+            "Incognito, Lockdown, Auto-Sleep & Wi-Fi timers",
+            (settings.incognito_mode or settings.lockdown_mode) and "Active >" or "Open >",
+            (settings.incognito_mode or settings.lockdown_mode),
+            function() shell:openSettingsSubview("focus_cfg") end,
+        },
+        {
+            "Bluetooth & Audio",
+            "HID page turner, audio TTS & paired devices",
+            Hardware:isBluetoothOn() and "On >" or "Off >",
+            Hardware:isBluetoothOn(),
+            function() shell:openSettingsSubview("bluetooth_cfg") end,
+        },
+        {
+            "Gestures & Hardware Keys",
+            "Corner taps, bottom swipe & page-turn keys",
+            "Open >", false,
+            function() shell:openSettingsSubview("gestures_cfg") end,
+        },
+        {
+            "Customize Bottom Nav Bar",
+            "Toggle, reorder tabs & add .koplugin actions",
+            string.format("%d items >", nav_count), false,
+            function() shell:openSettingsSubview("nav") end,
+        },
+        {
+            "Customize Quick Controls",
+            "Choose tiles, .koplugin actions, sliders & presets",
+            string.format("%d tiles >", qc_count), false,
+            function() shell:openSettingsSubview("qc") end,
+        },
+        {
+            "Backup & Restore",
+            "Export & restore layout, stats & favorites",
+            "Open >", false,
+            function() shell:openSettingsSubview("backup_cfg") end,
+        },
+        {
+            "Device Properties",
+            "Hardware model, DPI, battery drain & specs",
+            "Inspect >", false,
+            function() shell:openSettingsSubview("device") end,
+        },
+        {
+            "KOReader Built-in Options",
+            "History, Collections, OPDS, Calibre, Stats & Menu",
+            "14 tools >", false,
+            function() shell:openSettingsSubview("koreader") end,
+        },
+    }
+
+    local avail_h = math.max(Theme:s(160), (content_h or Theme:s(520)) - Theme:s(96))
+    local per_page = math.max(4, math.floor(avail_h / Theme:s(46)))
+    local total_pages = math.max(1, math.ceil(#hub_rows / per_page))
+    local cur_page = math.max(1, math.min(total_pages, shell.settings_hub_page or 1))
+    shell.settings_hub_page = cur_page
+
+    local s_idx = (cur_page - 1) * per_page + 1
+    local e_idx = math.min(#hub_rows, s_idx + per_page - 1)
+    local group = VerticalGroup:new{ align = "left" }
+    for idx = s_idx, e_idx do
+        local r = hub_rows[idx]
+        table.insert(group, make_setting_row(row_inner_w, r[1], r[2], r[3], r[4], r[5]))
+        if idx < e_idx then
+            table.insert(group, LineWidget:new{ dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) }, background = Theme.border_light })
+        end
+    end
+
+    local menus_card = Components.CardFrame{ padding = 0, child = group }
+
+    local side_w = math.floor(inner_w * 0.28)
+    local footer_h = Theme:s(30)
+    local pager = HorizontalGroup:new{
+        align = "center",
+        LeftContainer:new{
+            dimen = Geom:new{ w = side_w, h = footer_h },
+            Components.PillBadge{
+                text = "< Prev", muted = (cur_page <= 1), font_size = 11, pad_v = 3, pad_h = 10,
+                on_tap = function()
+                    if cur_page > 1 then shell.settings_hub_page = cur_page - 1; shell:rebuild() end
+                end,
+            },
+        },
+        CenterContainer:new{
+            dimen = Geom:new{ w = inner_w - side_w * 2, h = footer_h },
+            TextWidget:new{ text = string.format("Page %d of %d", cur_page, total_pages), face = Theme:small(11), fgcolor = Theme.ink_secondary },
+        },
+        RightContainer:new{
+            dimen = Geom:new{ w = side_w, h = footer_h },
+            Components.PillBadge{
+                text = "Next >", muted = (cur_page >= total_pages), font_size = 11, pad_v = 3, pad_h = 10,
+                on_tap = function()
+                    if cur_page < total_pages then shell.settings_hub_page = cur_page + 1; shell:rebuild() end
+                end,
+            },
         },
     }
 
@@ -1280,17 +1705,19 @@ function SettingsView.build(shell, content_w, content_h)
 
     return FrameContainer:new{
         bordersize = 0,
-        padding_top = Theme:s(10),
+        padding_top = Theme:s(8),
         padding_left = pad_x,
         padding_right = pad_x,
-        padding_bottom = Theme:s(8),
+        padding_bottom = Theme:s(6),
         background = Theme.paper,
         VerticalGroup:new{
             align = "left",
             menus_card,
-            VerticalSpan:new{ width = Theme:s(12) },
+            VerticalSpan:new{ width = Theme:s(8) },
+            pager,
+            VerticalSpan:new{ width = Theme:s(6) },
             CenterContainer:new{
-                dimen = Geom:new{ w = inner_w, h = Theme:s(36) },
+                dimen = Geom:new{ w = inner_w, h = Theme:s(32) },
                 action_row,
             },
         },

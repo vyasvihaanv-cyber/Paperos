@@ -78,6 +78,24 @@ Actions.CATALOG = {
         qc = true,
     },
     {
+        id = "aera_opds",
+        label = "OPDS",
+        qc_label = "OPDS Catalog",
+        subtitle = "Download EPUBs",
+        kind = "paperos",
+        nav = true,
+        qc = true,
+    },
+    {
+        id = "bt_menu",
+        label = "BT Audio",
+        qc_label = "BT & Audio",
+        subtitle = "Turners & TTS",
+        kind = "paperos",
+        nav = true,
+        qc = true,
+    },
+    {
         id = "resume",
         label = "Resume",
         qc_label = "Resume",
@@ -554,11 +572,14 @@ function Actions:execute(action_id, ctx)
             plugin:showHome(action_id)
         end
         return true, "ui"
-    elseif action_id == "device_info" or action_id == "ko_builtins" or action_id == "appearance" then
+    elseif action_id == "device_info" or action_id == "ko_builtins" or action_id == "appearance"
+        or action_id == "aera_opds" or action_id == "bt_menu" then
         local subview_map = {
             device_info = "device",
             ko_builtins = "koreader",
             appearance = "appearance",
+            aera_opds = "opds",
+            bt_menu = "bluetooth_cfg",
         }
         if ctx.close_qc then
             ctx.close_qc()

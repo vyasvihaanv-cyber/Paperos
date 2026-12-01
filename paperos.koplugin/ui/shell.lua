@@ -35,8 +35,12 @@ local TAB_TITLES = {
 local SUBVIEW_TITLES = {
     home_cfg = "Home & Widgets",
     library_cfg = "Library & Covers",
+    opds = "OPDS Book Catalog",
     appearance = "Fonts & Wallpapers",
-    focus_cfg = "Focus & Schedules",
+    focus_cfg = "Focus, Power & Sleep",
+    bluetooth_cfg = "Bluetooth & Audio",
+    gestures_cfg = "Gestures & Keys",
+    backup_cfg = "Backup & Restore",
     device = "Device Properties",
     koreader = "KOReader Built-ins",
     nav = "Customize Nav Bar",
@@ -49,10 +53,13 @@ function PaperOSShell:init()
         current_dir = nil,
         filter = "all",
         sort = "recent",
+        search_query = "",
         view_mode = self.plugin and self.plugin.settings and self.plugin.settings.default_library_view or "grid",
         page = 1,
         total_pages = 1,
     }
+    self.opds_catalog_id = "standard"
+    self.opds_page = 1
     self.nav_history = {}
     self.return_tab = "home"
 
@@ -291,7 +298,8 @@ function PaperOSShell:rebuild(skip_refresh)
                 if action_id ~= "home" and action_id ~= "library" and action_id ~= "settings"
                     and action_id ~= "controls" and action_id ~= "resume" and action_id ~= "classic"
                     and action_id ~= "return_kindle"
-                    and action_id ~= "device_info" and action_id ~= "ko_builtins" and action_id ~= "appearance" then
+                    and action_id ~= "device_info" and action_id ~= "ko_builtins" and action_id ~= "appearance"
+                    and action_id ~= "aera_opds" and action_id ~= "bt_menu" then
                     if refresh_mode == "full" then
                         Refresh:full("all")
                     elseif refresh_mode == "fast" then
@@ -378,10 +386,32 @@ function PaperOSShell:onLibraryPrevPage()
 end
 
 function PaperOSShell:onNextPage()
+    local mode = self.plugin and self.plugin.settings and self.plugin.settings.gesture_hw_keys or "page_turn"
+    if mode == "inverted" then
+        return self:onLibraryPrevPage()
+    elseif mode == "frontlight" then
+        local Hardware = require("core/hardware")
+        local fl = Hardware:getFrontlight()
+        Hardware:setBrightnessPct(math.min(100, (fl.pct or 0) + 10))
+        self:rebuild(true)
+        Refresh:fast(self, self.dimen)
+        return true
+    end
     return self:onLibraryNextPage()
 end
 
 function PaperOSShell:onPrevPage()
+    local mode = self.plugin and self.plugin.settings and self.plugin.settings.gesture_hw_keys or "page_turn"
+    if mode == "inverted" then
+        return self:onLibraryNextPage()
+    elseif mode == "frontlight" then
+        local Hardware = require("core/hardware")
+        local fl = Hardware:getFrontlight()
+        Hardware:setBrightnessPct(math.max(0, (fl.pct or 0) - 10))
+        self:rebuild(true)
+        Refresh:fast(self, self.dimen)
+        return true
+    end
     return self:onLibraryPrevPage()
 end
 
@@ -416,6 +446,15 @@ function PaperOSShell:onShellSwipe(_, ges)
             end)
         end
         return true
+    elseif ges.direction == "north" and ges.pos and ges.pos.y >= math.floor(sh * 0.78) then
+        local action = self.plugin and self.plugin.settings and self.plugin.settings.gesture_bottom_swipe or "reader_hud"
+        if action == "controls" and self.plugin then
+            self.plugin:showQuickControls()
+            return true
+        elseif action == "library" then
+            self:switchTab("library", { from_nav = true })
+            return true
+        end
     elseif ges.direction == "west" then
         if self:onLibraryNextPage() then
             return true
@@ -427,6 +466,10 @@ function PaperOSShell:onShellSwipe(_, ges)
         end
         return self:switchAdjacentTab(-1)
     end
+    return false
+end
+
+function PaperOSShell:onSuspend()
     return false
 end
 

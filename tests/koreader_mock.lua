@@ -429,6 +429,7 @@ local mods = {
         },
     },
     ["libs/libkoreader-lfs"] = mock_lfs,
+    ["ui/screensaver"] = { setup = function() end },
     ["apps/reader/readerui"] = {
         showReader = function(_, path) opened_book_path = path end,
     },
@@ -629,7 +630,11 @@ function M.run(plugin_root)
 
     -- Opening Settings root then drilling into subviews shows <- Back inside subviews
     plugin.shell:switchTab("settings", { from_nav = true })
-    for _, sv in ipairs({ "home_cfg", "library_cfg", "appearance", "focus_cfg", "device", "koreader", "nav", "qc" }) do
+    plugin.shell.settings_hub_page = 2
+    plugin.shell:rebuild()
+    plugin.shell:paintTo({}, 0, 0)
+    plugin.shell.settings_hub_page = 1
+    for _, sv in ipairs({ "home_cfg", "library_cfg", "opds", "appearance", "focus_cfg", "bluetooth_cfg", "gestures_cfg", "backup_cfg", "device", "koreader", "nav", "qc" }) do
         plugin.shell:openSettingsSubview(sv)
         plugin.shell:paintTo({}, 0, 0)
         assert(#plugin.shell[1][1] == 2, "Settings subview must hide bottom nav bar")
@@ -713,7 +718,7 @@ function M.run(plugin_root)
     assert(has_text(overlay[1], "<- Back"), "ReaderOverlay should show <- Back button")
     assert(has_text(overlay[1], "TOC"), "ReaderOverlay should include Page Browser TOC tab")
     overlay:toggleBookmark("/books/book1.epub", 160)
-    for _, htab in ipairs({ "toc", "marks", "info", "endbook", "browse" }) do
+    for _, htab in ipairs({ "tune", "toc", "marks", "info", "endbook", "browse" }) do
         overlay.hud_tab = htab
         overlay:buildUI()
         overlay:paintTo({}, 0, 0)
@@ -721,6 +726,40 @@ function M.run(plugin_root)
     local ov_taps = find_tapables(overlay[1])
     assert(#ov_taps >= 12, "ReaderOverlay should have interactive scrubber & font controls")
     overlay:closeOverlay()
+
+    -- 6. Verify Keyboard Search, OPDS, Power Timers, Sleep Verification, Bluetooth Suite & Backup/Restore
+    local test_plugin = PaperOS:new{ ui = { menu = { registerToMainMenu = function() end } } }
+    local kb = test_plugin:showKeyboardSearch("Title 2", function() end)
+    kb:paintTo({}, 0, 0)
+    assert(has_text(kb[1], "Search Library"), "KeyboardModal should render Search Library header")
+    kb:closeModal()
+
+    local search_res = Data:searchLibraryRecursive("/books", "Book Title 8", test_plugin.settings)
+    assert(#search_res.items >= 1, "Recursive search should find nested subfolder book")
+
+    local dl_ok, dl_path = Data:downloadOpdsEntry(Data:getOpdsEntries("standard")[1], test_plugin.settings)
+    assert(dl_ok and dl_path:match("Downloads/Frankenstein%.epub$"), "OPDS download should target Library/Downloads")
+
+    local ss_ver = Hardware:verifyScreensaver()
+    assert(ss_ver.ok and ss_ver.koreader_module, "KOReader screensaver verification should succeed")
+    assert(test_plugin:onSuspend() == false and test_plugin.shell:onSuspend() == false, "Suspend must pass through to KOReader Screensaver")
+
+    Hardware:setPowerTimer(test_plugin.settings, "wifi", 2)
+    Hardware:setPowerTimer(test_plugin.settings, "sleep", 5)
+    mock_wifi_on = true
+    local triggered = Hardware:checkPowerTimers(test_plugin.settings, 600)
+    assert(#triggered >= 2 and mock_wifi_on == false, "Power timers must turn off Wi-Fi and trigger sleep when idle exceeds thresholds")
+
+    local devs = Hardware:getBluetoothDevices(test_plugin.settings)
+    assert(#devs >= 2, "Bluetooth device list should be populated")
+    Hardware:toggleBluetoothDevice(test_plugin.settings, "audio")
+    assert(Hardware:speakText("Testing audio") == true, "VoiceOver/BT Audio speakText should succeed")
+
+    test_plugin:setSetting("daily_goal_mins", 60)
+    assert(Data:exportBackup(test_plugin) == true, "Export backup must succeed")
+    test_plugin:setSetting("daily_goal_mins", 15)
+    assert(Data:importBackup(test_plugin) == true and test_plugin.settings.daily_goal_mins == 60, "Import backup must restore exported settings")
+    test_plugin:closeHome()
 
     -- Verify Settings hub shows Return to Kindle UI (and not Open Classic KOReader) and exits to stock UI
     local exit_plugin = PaperOS:new{ ui = { menu = { registerToMainMenu = function() end } } }

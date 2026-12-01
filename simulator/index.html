@@ -149,13 +149,52 @@
       const SUBVIEW_TITLES = {
         home_cfg: "Home & Widgets",
         library_cfg: "Library & Covers",
+        opds: "OPDS Book Catalog",
         appearance: "Fonts & Wallpapers",
-        focus_cfg: "Focus & Schedules",
+        focus_cfg: "Focus, Power & Sleep",
+        bluetooth_cfg: "Bluetooth & Audio",
+        gestures_cfg: "Gestures & Keys",
+        backup_cfg: "Backup & Restore",
         device: "Device Properties",
         koreader: "KOReader Built-ins",
         nav: "Customize Nav Bar",
         qc: "Customize Controls"
       };
+
+      const GESTURE_LABELS = {
+        quick_controls: "Quick Controls",
+        bookmark: "Bookmark",
+        night: "Night Mode",
+        frontlight: "Frontlight",
+        none: "Off",
+        reader_hud: "Reader HUD",
+        controls: "Quick Controls",
+        library: "Open Library",
+        page_turn: "Page Turn",
+        inverted: "Inverted Keys"
+      };
+
+      const OPDS_CATALOGS = [
+        {
+          id: "standard",
+          name: "Standard Ebooks",
+          entries: [
+            { id: "se1", title: "Frankenstein", author: "Mary Shelley", pages: 280, art: "arch" },
+            { id: "se2", title: "The Time Machine", author: "H. G. Wells", pages: 144, art: "orbit" },
+            { id: "se3", title: "Meditations (Deluxe)", author: "Marcus Aurelius", pages: 210, art: "column" },
+            { id: "se4", title: "Pride and Prejudice", author: "Jane Austen", pages: 368, art: "manor" }
+          ]
+        },
+        {
+          id: "gutenberg",
+          name: "Project Gutenberg",
+          entries: [
+            { id: "pg1", title: "The Odyssey", author: "Homer", pages: 512, art: "sea" },
+            { id: "pg2", title: "Moby-Dick", author: "Herman Melville", pages: 640, art: "sea" },
+            { id: "pg3", title: "Alice in Wonderland", author: "Lewis Carroll", pages: 128, art: "prism" }
+          ]
+        }
+      ];
 
       const ACTIONS_CATALOG = [
         { id: "home", label: "Home", qcLabel: "Home", subtitle: "Dashboard", kind: "tab", nav: true, qc: true },
@@ -165,6 +204,8 @@
         { id: "device_info", label: "Device", qcLabel: "Device Info", subtitle: "Hardware Specs", kind: "aeraos", nav: true, qc: true },
         { id: "ko_builtins", label: "KOReader", qcLabel: "KOReader Tools", subtitle: "Built-in Options", kind: "aeraos", nav: true, qc: true },
         { id: "appearance", label: "Theme", qcLabel: "Fonts & Paper", subtitle: "Appearance", kind: "aeraos", nav: true, qc: true },
+        { id: "aera_opds", label: "OPDS", qcLabel: "OPDS Catalog", subtitle: "Download EPUBs", kind: "aeraos", nav: true, qc: true },
+        { id: "bt_menu", label: "BT Audio", qcLabel: "BT & Audio", subtitle: "Turners & TTS", kind: "aeraos", nav: true, qc: true },
         { id: "resume", label: "Resume", qcLabel: "Resume", subtitle: "Last Book", kind: "aeraos", nav: true, qc: true },
         { id: "classic", label: "Classic", qcLabel: "Classic UI", subtitle: "KOReader Files", kind: "aeraos", nav: true, qc: true },
         { id: "return_kindle", label: "Kindle UI", qcLabel: "Kindle UI", subtitle: "Exit KOReader", kind: "aeraos", nav: true, qc: true },
@@ -235,7 +276,11 @@
         landscape: false,
         activeTab: "home",
         settingsSubview: null,
+        settingsHubPage: 1,
         subviewPage: 1,
+        opdsCatalogId: "standard",
+        opdsPage: 1,
+        downloadedOpdsIds: [],
         returnTab: "home",
         navHistory: [],
         returnFromReaderSnapshot: null,
@@ -243,6 +288,9 @@
         readerOverlayOpen: false,
         readerHudTab: "browse",
         contextBookId: null,
+        searchModalOpen: false,
+        searchDraft: "",
+        lastBackupTime: null,
         quickControlsOpen: false,
         modalAction: null,
         quoteIndex: 0,
@@ -280,9 +328,25 @@
           incognitoMode: false,
           lockdownMode: false,
           lightingSchedule: "off",
+          autoSleepMins: 10,
+          wifiAutoOffMins: 5,
+          btPageTurner: true,
+          btAudioTts: false,
+          btDevices: [
+            { id: "turner", name: "Kindle Turner Pro", kind: "HID Page Turner", connected: true },
+            { id: "audio", name: "Monochrome Buds", kind: "BT Audio / TTS", connected: false },
+            { id: "kb", name: "E-Ink Mini Key", kind: "HID Keyboard", connected: false }
+          ],
+          gestureTopLeft: "quick_controls",
+          gestureTopRight: "bookmark",
+          gestureBottomSwipe: "reader_hud",
+          gestureHwKeys: "page_turn",
           flashEveryN: 12,
           readerFontSize: 16,
           readerSerif: true,
+          readerContrast: 60,
+          readerLineSpacing: 40,
+          readerMargins: 50,
           navItems: [...DEFAULT_NAV_ITEMS],
           qcTiles: [...DEFAULT_QC_TILES],
           qcShowBrightness: true,
@@ -292,6 +356,7 @@
         library: {
           filter: "all",
           sort: "recent",
+          searchQuery: "",
           viewMode: "grid",
           currentFolder: "root",
           page: 1
@@ -516,13 +581,19 @@
       }
 
       function getFilteredLibraryItems(overrideFilter, includeAllFolders) {
-        const folders = (!includeAllFolders && state.library.currentFolder === "root")
+        const q = (state.library.searchQuery || "").trim().toLowerCase();
+        const searchActive = !overrideFilter && q.length > 0;
+        const folders = (!searchActive && !includeAllFolders && state.library.currentFolder === "root")
           ? [{ isFolder: true, id: "scifi", title: "Sci-Fi & Essays", count: state.books.filter(b => b.folder === "scifi").length }]
           : [];
 
         const flt = overrideFilter || state.library.filter;
-        let books = includeAllFolders ? [...state.books] : state.books.filter((b) => b.folder === state.library.currentFolder);
+        let books = (includeAllFolders || searchActive) ? [...state.books] : state.books.filter((b) => b.folder === state.library.currentFolder);
         books = books.filter((b) => {
+          if (searchActive) {
+            const hay = `${b.title} ${b.author}`.toLowerCase();
+            return hay.includes(q);
+          }
           const p = bookPct(b);
           if (flt === "reading") return b.status === "reading" || (p > 0 && p < 100);
           if (flt === "unread") return p === 0 && b.status !== "reading" && b.status !== "finished";
@@ -846,15 +917,16 @@
         ];
         const sortLabels = { recent: "Recent", title: "Title", author: "Author", progress: "Progress" };
         const inSubfolder = state.library.currentFolder !== "root";
+        const hasQuery = (state.library.searchQuery || "").trim().length > 0;
 
         return `
           <div class="flex-1 flex flex-col overflow-hidden px-4 py-2">
-            <div class="shrink-0 flex flex-wrap items-center justify-between gap-1.5">
+            <div class="shrink-0 flex flex-wrap items-center justify-between gap-1">
               <div class="flex items-center gap-1 flex-wrap">
                 ${filters.map((f) => {
-                  const active = state.library.filter === f.id;
+                  const active = !hasQuery && state.library.filter === f.id;
                   return `
-                    <button data-filter="${f.id}" class="px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                    <button data-filter="${f.id}" class="px-1.5 py-0.5 rounded-full text-[11px] font-medium border"
                             style="background:${active ? p.ink : p.paper}; color:${active ? p.paper : p.ink}; border-color:${p.ink};">
                       ${f.label}
                     </button>
@@ -862,11 +934,21 @@
                 }).join("")}
               </div>
               <div class="flex items-center gap-1">
-                <button data-action="cycle-sort" class="px-2 py-0.5 rounded-full text-[11px] border"
-                        style="background:${p.subtle}; color:${p.ink}; border-color:${p.borderLight};">
-                  Sort: ${sortLabels[state.library.sort]}
+                <button data-action="open-search" class="px-1.5 py-0.5 rounded-full text-[11px] font-medium border"
+                        style="background:${hasQuery ? p.ink : p.subtle}; color:${hasQuery ? p.paper : p.ink}; border-color:${hasQuery ? p.ink : p.borderLight};">
+                  Search
                 </button>
-                <button data-action="toggle-view" class="px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                ${!state.settings.lockdownMode ? `
+                  <button data-action="open-opds" class="px-1.5 py-0.5 rounded-full text-[11px] font-medium border"
+                          style="background:${p.subtle}; color:${p.ink}; border-color:${p.borderLight};">
+                    OPDS
+                  </button>
+                ` : ""}
+                <button data-action="cycle-sort" class="px-1.5 py-0.5 rounded-full text-[11px] border"
+                        style="background:${p.subtle}; color:${p.ink}; border-color:${p.borderLight};">
+                  ${sortLabels[state.library.sort]}
+                </button>
+                <button data-action="toggle-view" class="px-1.5 py-0.5 rounded-full text-[11px] font-medium border"
                         style="background:${p.paper}; color:${p.ink}; border-color:${p.ink};">
                   ${state.library.viewMode === "grid" ? "List" : "Grid"}
                 </button>
@@ -875,11 +957,14 @@
 
             <div class="shrink-0 flex items-center justify-between py-1 text-xs" style="color:${p.secondary};">
               <div class="flex items-center gap-2">
-                ${inSubfolder ? `
+                ${hasQuery ? `
+                  <button data-action="clear-search" class="px-2 py-0.5 rounded-full border font-medium"
+                          style="border-color:${p.ink}; color:${p.ink};">Clear Search</button>
+                ` : (inSubfolder ? `
                   <button data-action="folder-up" class="px-2 py-0.5 rounded-full border font-medium"
                           style="border-color:${p.ink}; color:${p.ink};">← Up</button>
-                ` : ""}
-                <span class="font-mono text-[11px]">${inSubfolder ? "Library / Sci-Fi & Essays" : "Library Root"}</span>
+                ` : "")}
+                <span class="font-mono text-[11px]">${hasQuery ? `Search: "${state.library.searchQuery}" (${items.length})` : (inSubfolder ? "Library / Sci-Fi & Essays" : "Library Root")}</span>
               </div>
               <span class="font-mono text-[11px]">${state.settings.lockdownMode ? "Lockdown (2×2)" : ((!inSubfolder && state.settings.zenLockRoot) ? "Zen Locked" : `${items.length} items`)}</span>
             </div>
@@ -1031,20 +1116,37 @@
 
       function renderFocusCfgSubview(p) {
         const flashLabel = state.settings.flashEveryN === 0 ? "Manual" : `Every ${state.settings.flashEveryN}`;
+        const sleepLabel = state.settings.autoSleepMins === 0 ? "Off" : `${state.settings.autoSleepMins}m`;
+        const wifiOffLabel = state.settings.wifiAutoOffMins === 0 ? "Off" : `${state.settings.wifiAutoOffMins}m`;
+        const ssStatus = state.settings.sleepWallpaper === "disable" ? "Disabled" : `Active (${state.settings.sleepWallpaper})`;
+
+        const rows = [
+          settingsRowHtml(p, 'data-setting="incognitoMode"', "Incognito Mode", "Pause reading history & stats tracking", state.settings.incognitoMode ? "ON" : "OFF", state.settings.incognitoMode),
+          settingsRowHtml(p, 'data-setting="lockdownMode"', "Lockdown Mode", "2×2 big grid, lock context menu & settings", state.settings.lockdownMode ? "LOCKED" : "OFF", state.settings.lockdownMode),
+          settingsRowHtml(p, 'data-setting="autoSleepMins"', "Auto-Sleep Timer", "Sleep device automatically when idle", sleepLabel, state.settings.autoSleepMins > 0),
+          settingsRowHtml(p, 'data-setting="wifiAutoOffMins"', "Wi-Fi Auto-Off Timer", "Disable Wi-Fi automatically to save battery", wifiOffLabel, state.settings.wifiAutoOffMins > 0),
+          settingsRowHtml(p, 'data-action="verify-sleep"', "Verify Sleep Screen", "Test KOReader screensaver over AeraOS", ssStatus, state.settings.sleepWallpaper !== "disable"),
+          settingsRowHtml(p, 'data-setting="lightingSchedule"', "Lighting Schedule", "Sync frontlight/warmth with Night Mode or time", SCHEDULE_LABELS[state.settings.lightingSchedule], state.settings.lightingSchedule !== "off"),
+          settingsRowHtml(p, 'data-setting="dailyGoalMins"', "Daily Reading Goal", "Target daily reading minutes", `${state.settings.dailyGoalMins} min`, true),
+          settingsRowHtml(p, 'data-setting="launchOnStart"', "Launch AeraOS on Startup", "Open AeraOS Home instead of file list", state.settings.launchOnStart ? "ON" : "OFF", state.settings.launchOnStart),
+          settingsRowHtml(p, 'data-setting="minimalReader"', "Minimalist Reader HUD", "Swipe up or tap top-center inside book", state.settings.minimalReader ? "ON" : "OFF", state.settings.minimalReader),
+          settingsRowHtml(p, 'data-setting="flashEveryN"', "Anti-Ghost Full Flash", "Automatic full waveform clear cadence", flashLabel, false)
+        ];
+
+        const perPage = state.landscape ? 5 : 8;
+        const totalPages = Math.max(1, Math.ceil(rows.length / perPage));
+        state.subviewPage = Math.max(1, Math.min(totalPages, state.subviewPage));
+        const slice = rows.slice((state.subviewPage - 1) * perPage, state.subviewPage * perPage);
+
         return `
           <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
             <div class="space-y-2.5">
-              ${subviewToolbarHtml(p, "Focus modes, lighting schedules & system")}
+              ${subviewToolbarHtml(p, "Focus modes, battery saver timers & sleep screens")}
               <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
-                ${settingsRowHtml(p, 'data-setting="incognitoMode"', "Incognito Mode", "Pause reading history & stats tracking", state.settings.incognitoMode ? "ON" : "OFF", state.settings.incognitoMode)}
-                ${settingsRowHtml(p, 'data-setting="lockdownMode"', "Lockdown Mode", "2×2 big grid, lock context menu & settings", state.settings.lockdownMode ? "LOCKED" : "OFF", state.settings.lockdownMode)}
-                ${settingsRowHtml(p, 'data-setting="lightingSchedule"', "Lighting Schedule", "Sync frontlight/warmth with Night Mode or time", SCHEDULE_LABELS[state.settings.lightingSchedule], state.settings.lightingSchedule !== "off")}
-                ${settingsRowHtml(p, 'data-setting="dailyGoalMins"', "Daily Reading Goal", "Target daily reading minutes", `${state.settings.dailyGoalMins} min`, true)}
-                ${settingsRowHtml(p, 'data-setting="launchOnStart"', "Launch AeraOS on Startup", "Open AeraOS Home instead of file list", state.settings.launchOnStart ? "ON" : "OFF", state.settings.launchOnStart)}
-                ${settingsRowHtml(p, 'data-setting="minimalReader"', "Minimalist Reader HUD", "Swipe up or tap top-center inside book", state.settings.minimalReader ? "ON" : "OFF", state.settings.minimalReader)}
-                ${settingsRowHtml(p, 'data-setting="flashEveryN"', "Anti-Ghost Full Flash", "Automatic full waveform clear cadence", flashLabel, false)}
+                ${slice.join("")}
               </div>
             </div>
+            ${pagerHtml(p, state.subviewPage, totalPages)}
           </div>
         `;
       }
@@ -1203,39 +1305,158 @@
         `;
       }
 
+      function renderOpdsSubview(p) {
+        const cat = OPDS_CATALOGS.find(c => c.id === state.opdsCatalogId) || OPDS_CATALOGS[0];
+        const perPage = state.landscape ? 4 : 6;
+        const totalPages = Math.max(1, Math.ceil(cat.entries.length / perPage));
+        state.opdsPage = Math.max(1, Math.min(totalPages, state.opdsPage));
+        const slice = cat.entries.slice((state.opdsPage - 1) * perPage, state.opdsPage * perPage);
+
+        return `
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2">
+              ${subviewToolbarHtml(p, "Download free EPUBs directly into Library")}
+              <div class="flex items-center gap-1.5">
+                ${OPDS_CATALOGS.map(c => `
+                  <button data-opds-cat="${c.id}" class="px-2.5 py-0.5 rounded-full border text-xs font-medium"
+                          style="border-color:${p.ink}; background:${cat.id === c.id ? p.ink : p.paper}; color:${cat.id === c.id ? p.paper : p.ink};">
+                    ${c.name}
+                  </button>
+                `).join("")}
+              </div>
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${slice.map(entry => {
+                  const isSaved = state.downloadedOpdsIds.includes(entry.id);
+                  return settingsRowHtml(p, `data-opds-dl="${cat.id}:${entry.id}"`, entry.title, `${entry.author} · EPUB (${entry.pages}p)`, isSaved ? "Saved ✓" : "Download", isSaved);
+                }).join("")}
+              </div>
+            </div>
+            <div class="shrink-0 flex items-center justify-between pt-1">
+              <button data-action="opds-prev" class="px-3 py-0.5 rounded-full border text-xs font-medium ${state.opdsPage <= 1 ? 'opacity-40' : ''}"
+                      style="border-color:${p.ink}; color:${p.ink};">‹ Prev</button>
+              <span class="text-xs font-mono" style="color:${p.secondary};">Page ${state.opdsPage} of ${totalPages}</span>
+              <button data-action="opds-next" class="px-3 py-0.5 rounded-full border text-xs font-medium ${state.opdsPage >= totalPages ? 'opacity-40' : ''}"
+                      style="border-color:${p.ink}; color:${p.ink};">Next ›</button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderBluetoothSubview(p) {
+        return `
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              ${subviewToolbarHtml(p, "Manage Bluetooth radio, HID turners & BT audio")}
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${settingsRowHtml(p, 'data-nav-action="bluetooth"', "Bluetooth Radio", "Enable wireless accessories & audio", state.hardware.bluetooth ? "ON" : "OFF", state.hardware.bluetooth)}
+                ${settingsRowHtml(p, 'data-setting="btPageTurner"', "HID Bluetooth Page Turner", "Accept Next/Prev clicks from BT remotes", state.settings.btPageTurner ? "ON" : "OFF", state.settings.btPageTurner)}
+                ${settingsRowHtml(p, 'data-setting="btAudioTts"', "Bluetooth Audio / VoiceOver", "Speak book titles & page readout over BT", state.settings.btAudioTts ? "ON" : "OFF", state.settings.btAudioTts)}
+                ${state.settings.btDevices.map(d =>
+                  settingsRowHtml(p, `data-bt-dev="${d.id}"`, d.name, d.kind, d.connected ? "Connected" : "Connect", d.connected)
+                ).join("")}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderGesturesSubview(p) {
+        const tl = state.settings.gestureTopLeft;
+        const tr = state.settings.gestureTopRight;
+        const bs = state.settings.gestureBottomSwipe;
+        const hw = state.settings.gestureHwKeys;
+        return `
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              ${subviewToolbarHtml(p, "Customize corner taps, swipes & hardware keys")}
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${settingsRowHtml(p, 'data-setting="gestureTopLeft"', "Top-Left Corner Tap", "Action when tapping top-left in Reader", GESTURE_LABELS[tl] || tl, tl !== "none")}
+                ${settingsRowHtml(p, 'data-setting="gestureTopRight"', "Top-Right Corner Tap", "Action when tapping top-right in Reader", GESTURE_LABELS[tr] || tr, tr !== "none")}
+                ${settingsRowHtml(p, 'data-setting="gestureBottomSwipe"', "Bottom-Edge Swipe Up", "Swipe up from bottom bezel across AeraOS", GESTURE_LABELS[bs] || bs, bs !== "none")}
+                ${settingsRowHtml(p, 'data-setting="gestureHwKeys"', "Hardware Page Keys", "Behavior of physical Next/Prev buttons", GESTURE_LABELS[hw] || hw, true)}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderBackupSubview(p) {
+        const hasBk = !!state.lastBackupTime || !!localStorage.getItem("aeraos_backup_v2");
+        const bkTime = state.lastBackupTime || "Ready / Saved";
+        return `
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              ${subviewToolbarHtml(p, "Export and restore AeraOS layout & favorites")}
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${settingsRowHtml(p, 'data-action="export-backup"', "Export AeraOS Backup", `Last saved: ${state.lastBackupTime || "Never"}`, hasBk ? "Update" : "Export", true)}
+                ${settingsRowHtml(p, 'data-action="import-backup"', "Restore from Backup", "Load saved layout, nav bar, favorites & stats", hasBk ? "Restore" : "Empty", false)}
+                ${settingsRowHtml(p, 'data-action="reset-nav"', "Reset Nav Bar", "Restore default Home, Library, Controls, Settings", "Reset", false)}
+                ${settingsRowHtml(p, 'data-action="reset-qc"', "Reset Quick Controls", "Restore default tiles & sliders", "Reset", false)}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
       function renderSettings(p) {
         if (state.settingsSubview === "nav" || state.settingsSubview === "qc") {
           return renderCustomizerSubview(p, state.settingsSubview);
         }
         if (state.settingsSubview === "home_cfg") return renderHomeCfgSubview(p);
         if (state.settingsSubview === "library_cfg") return renderLibraryCfgSubview(p);
+        if (state.settingsSubview === "opds") return renderOpdsSubview(p);
         if (state.settingsSubview === "appearance") return renderAppearanceSubview(p);
         if (state.settingsSubview === "focus_cfg") return renderFocusCfgSubview(p);
+        if (state.settingsSubview === "bluetooth_cfg") return renderBluetoothSubview(p);
+        if (state.settingsSubview === "gestures_cfg") return renderGesturesSubview(p);
+        if (state.settingsSubview === "backup_cfg") return renderBackupSubview(p);
         if (state.settingsSubview === "device") return renderDeviceSubview(p);
         if (state.settingsSubview === "koreader") return renderKoReaderBuiltinsSubview(p);
 
+        const hubRows = [
+          settingsRowHtml(p, 'data-action="open-subview:home_cfg"', "Home & Widgets", `Preset: ${HOME_PRESET_LABELS[state.settings.homePreset]} · Strip: ${STRIP_SOURCE_LABELS[state.settings.stripSource]}`, "Open ›", false),
+          settingsRowHtml(p, 'data-action="open-subview:library_cfg"', "Library & Covers", `${state.settings.defaultLibraryView === "list" ? "List" : "Grid"} · ${state.settings.gridPreset} · Cover ${state.settings.coverFit === "fill" ? "Fill" : "Fit"}`, "Open ›", false),
+          settingsRowHtml(p, 'data-action="open-subview:opds"', "OPDS Book Catalog", "Browse & download EPUBs to Library", "Browse ›", false),
+          settingsRowHtml(p, 'data-action="open-subview:appearance"', "Appearance: Fonts & Wallpapers", `${UI_FONT_LABELS[state.settings.uiFont]} · ${WALLPAPER_LABELS[state.settings.wallpaper]}`, "Open ›", false),
+          settingsRowHtml(p, 'data-action="open-subview:focus_cfg"', "Focus, Power & Sleep", "Incognito, Lockdown, Auto-Sleep & Wi-Fi timers", (state.settings.incognitoMode || state.settings.lockdownMode) ? "Active ›" : "Open ›", (state.settings.incognitoMode || state.settings.lockdownMode)),
+          settingsRowHtml(p, 'data-action="open-subview:bluetooth_cfg"', "Bluetooth & Audio", "HID page turner, audio TTS & paired devices", state.hardware.bluetooth ? "On ›" : "Off ›", state.hardware.bluetooth),
+          settingsRowHtml(p, 'data-action="open-subview:gestures_cfg"', "Gestures & Hardware Keys", "Corner taps, bottom swipe & page-turn keys", "Open ›", false),
+          settingsRowHtml(p, 'data-action="open-subview:nav"', "Customize Bottom Nav Bar", "Toggle, reorder tabs & add .koplugin actions", `${state.settings.navItems.length} items ›`, false),
+          settingsRowHtml(p, 'data-action="open-subview:qc"', "Customize Quick Controls", "Choose tiles, .koplugin actions, sliders & presets", `${state.settings.qcTiles.length} tiles ›`, false),
+          settingsRowHtml(p, 'data-action="open-subview:backup_cfg"', "Backup & Restore", "Export & restore layout, stats & favorites", "Open ›", false),
+          settingsRowHtml(p, 'data-action="open-subview:device"', "Device Properties", "Hardware model, DPI, battery drain & specs", "Inspect ›", false),
+          settingsRowHtml(p, 'data-action="open-subview:koreader"', "KOReader Built-in Options", "History, Collections, OPDS, Calibre, Stats & Menu", "14 tools ›", false)
+        ];
+
+        const perPage = state.landscape ? 5 : 8;
+        const totalPages = Math.max(1, Math.ceil(hubRows.length / perPage));
+        state.settingsHubPage = Math.max(1, Math.min(totalPages, state.settingsHubPage));
+        const slice = hubRows.slice((state.settingsHubPage - 1) * perPage, state.settingsHubPage * perPage);
+
         return `
-          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+          <div class="flex-1 overflow-hidden px-4 py-2.5 flex flex-col justify-between">
             <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
-              ${settingsRowHtml(p, 'data-action="open-subview:home_cfg"', "Home & Widgets", `Preset: ${HOME_PRESET_LABELS[state.settings.homePreset]} · Strip: ${STRIP_SOURCE_LABELS[state.settings.stripSource]}`, "Open ›", false)}
-              ${settingsRowHtml(p, 'data-action="open-subview:library_cfg"', "Library & Covers", `${state.settings.defaultLibraryView === "list" ? "List" : "Grid"} · ${state.settings.gridPreset} · Cover ${state.settings.coverFit === "fill" ? "Fill" : "Fit"}`, "Open ›", false)}
-              ${settingsRowHtml(p, 'data-action="open-subview:appearance"', "Appearance: Fonts & Wallpapers", `${UI_FONT_LABELS[state.settings.uiFont]} · ${WALLPAPER_LABELS[state.settings.wallpaper]}`, "Open ›", false)}
-              ${settingsRowHtml(p, 'data-action="open-subview:focus_cfg"', "Focus Modes & Schedules", "Incognito, Lockdown, lighting schedules & startup", (state.settings.incognitoMode || state.settings.lockdownMode) ? "Active ›" : "Open ›", (state.settings.incognitoMode || state.settings.lockdownMode))}
-              ${settingsRowHtml(p, 'data-action="open-subview:nav"', "Customize Bottom Nav Bar", "Toggle, reorder tabs & add .koplugin actions", `${state.settings.navItems.length} items ›`, false)}
-              ${settingsRowHtml(p, 'data-action="open-subview:qc"', "Customize Quick Controls", "Choose tiles, .koplugin actions, sliders & presets", `${state.settings.qcTiles.length} tiles ›`, false)}
-              ${settingsRowHtml(p, 'data-action="open-subview:device"', "Device Properties", "Hardware model, DPI, battery drain & specs", "Inspect ›", false)}
-              ${settingsRowHtml(p, 'data-action="open-subview:koreader"', "KOReader Built-in Options", "History, Collections, OPDS, Calibre, Stats & Menu", "14 tools ›", false)}
+              ${slice.join("")}
             </div>
 
-            <div class="flex items-center justify-center gap-2.5 pt-1">
-              <button data-action="exit-kindle" class="px-3.5 py-1.5 rounded-full text-xs border font-medium"
-                      style="border-color:${p.ink}; color:${p.ink};">
-                Return to Kindle UI
-              </button>
-              <button data-action="force-deghost" class="px-3.5 py-1.5 rounded-full text-xs font-semibold"
-                      style="background:${p.ink}; color:${p.paper};">
-                Full E-Ink Refresh
-              </button>
+            <div class="space-y-1.5 pt-1">
+              <div class="flex items-center justify-between">
+                <button data-action="hub-prev" class="px-3 py-0.5 rounded-full border text-xs font-medium ${state.settingsHubPage <= 1 ? 'opacity-40' : ''}"
+                        style="border-color:${p.ink}; color:${p.ink};">‹ Prev</button>
+                <span class="text-xs font-mono" style="color:${p.secondary};">Page ${state.settingsHubPage} of ${totalPages}</span>
+                <button data-action="hub-next" class="px-3 py-0.5 rounded-full border text-xs font-medium ${state.settingsHubPage >= totalPages ? 'opacity-40' : ''}"
+                        style="border-color:${p.ink}; color:${p.ink};">Next ›</button>
+              </div>
+              <div class="flex items-center justify-center gap-2.5">
+                <button data-action="exit-kindle" class="px-3.5 py-1 rounded-full text-xs border font-medium"
+                        style="border-color:${p.ink}; color:${p.ink};">
+                  Return to Kindle UI
+                </button>
+                <button data-action="force-deghost" class="px-3.5 py-1 rounded-full text-xs font-semibold"
+                        style="background:${p.ink}; color:${p.paper};">
+                  Full E-Ink Refresh
+                </button>
+              </div>
             </div>
           </div>
         `;
@@ -1254,32 +1475,44 @@
           { title: "Part III · Turning Point", page: Math.max(3, Math.floor(book.pages * 0.62)) },
           { title: "Part IV · Epilogue", page: Math.max(4, Math.floor(book.pages * 0.88)) }
         ];
+        const pagesPerHr = 38;
+        const nextCh = tocChapters.find(c => c.page > book.currentPage);
+        const chPagesLeft = nextCh ? (nextCh.page - book.currentPage) : Math.max(1, book.pages - book.currentPage);
+        const chMins = Math.max(1, Math.round(chPagesLeft / (pagesPerHr / 60)));
+        const bookMins = Math.max(0, Math.round((book.pages - book.currentPage) / (pagesPerHr / 60)));
+        const bookEtaLabel = bookMins >= 60 ? `${Math.floor(bookMins / 60)}h ${bookMins % 60}m` : `${bookMins}m`;
+
+        const padH = 12 + Math.round((state.settings.readerMargins / 100) * 28);
+        const lineH = (1.15 + (state.settings.readerLineSpacing / 100) * 0.85).toFixed(2);
+        const inkOpacity = (0.45 + (state.settings.readerContrast / 100) * 0.55).toFixed(2);
 
         return `
-          <div class="relative flex-1 flex flex-col justify-between overflow-hidden px-6 py-4">
+          <div class="relative flex-1 flex flex-col justify-between overflow-hidden py-4" style="padding-left:${padH}px; padding-right:${padH}px;">
             <div class="shrink-0 flex items-center justify-between text-xs pb-2" style="color:${p.muted};">
               <span class="truncate max-w-[75%]">${book.title}</span>
               <span class="font-mono">${pct}%</span>
             </div>
 
             <div class="relative flex-1 flex items-center">
-              <div class="${fontCls} leading-relaxed space-y-4" style="font-size:${state.settings.readerFontSize}px; color:${p.ink};">
+              <div class="${fontCls} space-y-4" style="font-size:${state.settings.readerFontSize}px; line-height:${lineH}; opacity:${inkOpacity}; color:${p.ink};">
                 <p>${passage}</p>
                 <p>${passage2}</p>
               </div>
+              <button data-corner="top-left" title="Top-left gesture corner" class="absolute top-0 left-0 w-1/4 h-1/4 bg-transparent cursor-pointer z-10"></button>
+              <button data-corner="top-right" title="Top-right gesture corner" class="absolute top-0 right-0 w-1/4 h-1/4 bg-transparent cursor-pointer z-10"></button>
               <button data-action="reader-prev" title="Previous page" class="absolute inset-y-0 left-0 w-1/4 bg-transparent cursor-pointer"></button>
               <button data-action="reader-hud" title="Toggle Zen Reader HUD" class="absolute inset-y-0 left-1/4 w-1/2 bg-transparent cursor-pointer"></button>
               <button data-action="reader-next" title="Next page" class="absolute inset-y-0 right-0 w-1/4 bg-transparent cursor-pointer"></button>
             </div>
 
             <div class="shrink-0 flex items-center justify-between text-xs pt-2 border-t font-mono" style="border-color:${p.borderLight}; color:${p.secondary};">
-              <span>p. ${book.currentPage} / ${book.pages}</span>
-              <span>Swipe or tap edges · center/up for HUD</span>
+              <span>p. ${book.currentPage}/${book.pages}</span>
+              <span>Ch ~${chMins}m · ${pagesPerHr} pg/hr</span>
               <span>${state.hardware.battery}%</span>
             </div>
 
             ${state.readerOverlayOpen ? `
-              <div data-action="close-reader-hud" class="absolute inset-0 flex flex-col justify-between p-3" style="background:rgba(0,0,0,0.08);">
+              <div data-action="close-reader-hud" class="absolute inset-0 flex flex-col justify-between p-3 z-20" style="background:rgba(0,0,0,0.08);">
                 <div class="rounded-xl border-2 p-2.5 flex items-center justify-between gap-2 shadow-md"
                      style="border-color:${p.ink}; background:${p.paper};">
                   <button data-action="exit-reader" class="px-2.5 py-1 rounded-full text-xs font-semibold" style="background:${p.ink}; color:${p.paper};">← Back</button>
@@ -1289,21 +1522,28 @@
 
                 <div class="rounded-xl border-2 p-3 space-y-2.5 shadow-md"
                      style="border-color:${p.ink}; background:${p.paper};">
-                  <div class="flex items-center gap-1.5 pb-1 border-b" style="border-color:${p.borderLight};">
+                  <div class="flex items-center gap-1 pb-1 border-b" style="border-color:${p.borderLight};">
                     ${[
                       { id: "browse", label: "Browse" },
+                      { id: "tune", label: "Tune" },
                       { id: "toc", label: "TOC" },
-                      { id: "marks", label: "Bookmarks" },
+                      { id: "marks", label: "Marks" },
                       { id: "info", label: "Details" }
                     ].map(t => `
-                      <button data-hud-tab="${t.id}" class="px-2.5 py-0.5 rounded-full text-xs font-medium border"
+                      <button data-hud-tab="${t.id}" class="px-2 py-0.5 rounded-full text-[11px] font-medium border"
                               style="border-color:${p.ink}; background:${state.readerHudTab === t.id ? p.ink : p.paper}; color:${state.readerHudTab === t.id ? p.paper : p.ink};">
                         ${t.label}
                       </button>
                     `).join("")}
                   </div>
 
-                  ${state.readerHudTab === "toc" ? `
+                  ${state.readerHudTab === "tune" ? `
+                    <div class="space-y-2">
+                      ${renderStepSlider("contrast", "Ink Contrast", state.settings.readerContrast, `${state.settings.readerContrast}%`, p)}
+                      ${renderStepSlider("spacing", "Line Spacing", state.settings.readerLineSpacing, `${lineH}×`, p)}
+                      ${renderStepSlider("margins", "Page Margins", state.settings.readerMargins, `${padH}px`, p)}
+                    </div>
+                  ` : state.readerHudTab === "toc" ? `
                     <div class="divide-y" style="border-color:${p.borderLight};">
                       ${tocChapters.map(ch => `
                         <button data-goto-page="${ch.page}" class="w-full py-1.5 flex items-center justify-between text-xs text-left" style="border-color:${p.borderLight};">
@@ -1331,7 +1571,7 @@
                       <div class="text-xs" style="color:${p.secondary};">
                         ${state.readerHudTab === "endbook"
                           ? `Completed ${book.pages} pages of ${book.title}.`
-                          : `${book.author} · Page ${book.currentPage} of ${book.pages} (${pct}%)`}
+                          : `${book.author} · ${pagesPerHr} pg/hr · Ch ~${chMins}m · Book ~${bookEtaLabel} left`}
                       </div>
                       ${state.readerHudTab === "endbook" ? `
                         <div class="flex items-center gap-1.5">
@@ -1342,19 +1582,20 @@
                           `).join("")}
                         </div>
                       ` : ""}
-                      <div class="flex items-center gap-2 pt-1">
+                      <div class="flex flex-wrap items-center gap-1.5 pt-1">
                         ${state.readerHudTab === "endbook" ? `
                           <button data-action="exit-reader" class="px-3 py-1 rounded-full text-xs font-semibold" style="background:${p.ink}; color:${p.paper};">Return to Previous Screen</button>
                         ` : `
                           <button data-action="mark-book-done" class="px-3 py-1 rounded-full text-xs font-semibold" style="background:${p.ink}; color:${p.paper};">Mark Finished</button>
                         `}
-                        <button data-action="close-reader-hud-btn" class="px-3 py-1 rounded-full text-xs border" style="border-color:${p.ink}; color:${p.ink};">Keep Reading</button>
+                        <button data-action="speak-page" class="px-2.5 py-1 rounded-full text-xs border" style="border-color:${p.ink}; background:${p.subtle}; color:${p.ink};">Read Aloud</button>
+                        <button data-action="close-reader-hud-btn" class="px-2.5 py-1 rounded-full text-xs border" style="border-color:${p.ink}; color:${p.ink};">Keep Reading</button>
                       </div>
                     </div>
                   ` : `
                     <div class="space-y-2.5">
                       <div class="flex items-center justify-between gap-2">
-                        <span class="text-xs font-bold font-mono" style="color:${p.ink};">p. ${book.currentPage}/${book.pages} (${pct}%)</span>
+                        <span class="text-xs font-bold font-mono" style="color:${p.ink};">p. ${book.currentPage}/${book.pages} (${pct}%) · Ch ~${chMins}m</span>
                         <div class="flex items-center gap-1">
                           <button data-action="toggle-bookmark" class="px-2 py-0.5 rounded-full text-xs border font-medium"
                                   style="border-color:${p.ink}; background:${isMarked ? p.ink : p.paper}; color:${isMarked ? p.paper : p.ink};">
@@ -1367,7 +1608,7 @@
                           <button data-action="font-inc" class="px-2 py-0.5 rounded-full text-xs border font-bold" style="border-color:${p.ink}; color:${p.ink};">A+</button>
                         </div>
                       </div>
-                      ${renderStepSlider("scrubber", "Jump to Position", pct, `${pct}%`, p)}
+                      ${renderStepSlider("scrubber", `Jump to Position (${pagesPerHr} pg/hr)`, pct, `${pct}%`, p)}
                     </div>
                   `}
                 </div>
@@ -1552,6 +1793,46 @@
         `;
       }
 
+      function renderKeyboardModal(p) {
+        if (!state.searchModalOpen) return "";
+        const rows = [
+          ["Q","W","E","R","T","Y","U","I","O","P"],
+          ["A","S","D","F","G","H","J","K","L"],
+          ["Z","X","C","V","B","N","M","←"]
+        ];
+        const q = state.searchDraft || "";
+        return `
+          <div data-action="close-search-backdrop" class="absolute inset-0 z-30 flex flex-col justify-end" style="background:transparent;">
+            <div data-stop-click="1" class="w-full border-t-2 p-3 space-y-2" style="border-color:${p.ink}; background:${p.paper};">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold" style="color:${p.ink};">Search Library</span>
+                <button data-action="close-search" class="px-2.5 py-0.5 rounded-full border text-xs" style="border-color:${p.ink}; color:${p.ink};">Cancel</button>
+              </div>
+              <div class="rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2" style="border-color:${p.ink}; background:${p.subtle};">
+                <span class="text-xs font-mono truncate" style="color:${q ? p.ink : p.muted};">${q ? `${q}_` : "Type title or author..."}</span>
+                <button data-kb-key="clear" class="px-2 py-0.5 rounded-full border text-[10px] shrink-0" style="border-color:${p.ink}; background:${p.paper}; color:${p.ink};">Clear</button>
+              </div>
+              <div class="space-y-1">
+                ${rows.map(r => `
+                  <div class="grid gap-1" style="grid-template-columns:repeat(${r.length}, minmax(0, 1fr));">
+                    ${r.map(k => `
+                      <button data-kb-key="${k}" class="py-1.5 rounded border text-xs font-bold"
+                              style="border-color:${p.ink}; background:${k === "←" ? p.subtle : p.paper}; color:${p.ink};">${k}</button>
+                    `).join("")}
+                  </div>
+                `).join("")}
+                <div class="grid grid-cols-3 gap-1.5 pt-0.5">
+                  <button data-kb-key="space" class="col-span-2 py-1.5 rounded border text-xs font-medium"
+                          style="border-color:${p.ink}; background:${p.subtle}; color:${p.ink};">Space</button>
+                  <button data-action="submit-search" class="py-1.5 rounded border text-xs font-bold"
+                          style="border-color:${p.ink}; background:${p.ink}; color:${p.paper};">Search</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
       function renderActionModal(p) {
         if (!state.modalAction) return "";
         return `
@@ -1587,6 +1868,7 @@
         }
         html += renderQuickControlsDrawer(p);
         html += renderBookMenuModal(p);
+        html += renderKeyboardModal(p);
         html += renderActionModal(p);
         screenEl.innerHTML = html;
 
@@ -1699,8 +1981,8 @@
           }
           return;
         }
-        if (id === "device_info" || id === "ko_builtins" || id === "appearance") {
-          const map = { device_info: "device", ko_builtins: "koreader", appearance: "appearance" };
+        if (id === "device_info" || id === "ko_builtins" || id === "appearance" || id === "aera_opds" || id === "bt_menu") {
+          const map = { device_info: "device", ko_builtins: "koreader", appearance: "appearance", aera_opds: "opds", bt_menu: "bluetooth_cfg" };
           state.quickControlsOpen = false;
           state.readingBookId = null;
           state.readerOverlayOpen = false;
@@ -1858,7 +2140,7 @@
           suppressNextClick = false;
           return;
         }
-        const target = e.target.closest("[data-nav-action],[data-action],[data-open-book],[data-open-folder],[data-filter],[data-setting],[data-qc],[data-slider],[data-preset],[data-move],[data-toggle-item],[data-bm-action],[data-bm-status],[data-hud-tab],[data-goto-page],[data-remove-mark],[data-rate-book]");
+        const target = e.target.closest("[data-nav-action],[data-action],[data-open-book],[data-open-folder],[data-filter],[data-setting],[data-qc],[data-slider],[data-preset],[data-move],[data-toggle-item],[data-bm-action],[data-bm-status],[data-hud-tab],[data-goto-page],[data-remove-mark],[data-rate-book],[data-opds-cat],[data-opds-dl],[data-bt-dev],[data-kb-key],[data-corner]");
         if (!target) return;
 
         if (target.dataset.action === "close-controls-backdrop") {
@@ -1875,9 +2157,90 @@
           }
           return;
         }
+        if (target.dataset.action === "close-search-backdrop") {
+          if (e.target === target) {
+            state.searchModalOpen = false;
+            render("ui", "KeyboardModal:closeModal()");
+          }
+          return;
+        }
         if (target.dataset.action === "close-modal") {
           state.modalAction = null;
           render("ui", "UIManager:closeModal()");
+          return;
+        }
+
+        if (target.dataset.kbKey) {
+          const k = target.dataset.kbKey;
+          if (k === "clear") state.searchDraft = "";
+          else if (k === "←") state.searchDraft = state.searchDraft.slice(0, -1);
+          else if (k === "space") state.searchDraft += " ";
+          else state.searchDraft += (state.searchDraft.length === 0 ? k : k.toLowerCase());
+          render("fast", `KeyboardModal:key("${k}")`);
+          return;
+        }
+
+        if (target.dataset.corner) {
+          const actName = target.dataset.corner === "top-left" ? state.settings.gestureTopLeft : state.settings.gestureTopRight;
+          if (actName === "quick_controls") {
+            state.quickControlsOpen = true;
+            render("ui", "ReaderGesture:QuickControls()");
+          } else if (actName === "night") {
+            executeAction("night", false);
+          } else if (actName === "frontlight") {
+            executeAction("frontlight", false);
+          } else if (actName === "bookmark") {
+            const book = state.books.find(b => b.id === state.readingBookId);
+            if (book) {
+              book.bookmarks = book.bookmarks || [];
+              if (!book.bookmarks.includes(book.currentPage)) book.bookmarks.push(book.currentPage);
+              render("fast", `ReaderGesture:Bookmark(${book.currentPage})`);
+            }
+          }
+          return;
+        }
+
+        if (target.dataset.opdsCat) {
+          state.opdsCatalogId = target.dataset.opdsCat;
+          state.opdsPage = 1;
+          render("ui", `OPDS:select("${state.opdsCatalogId}")`);
+          return;
+        }
+
+        if (target.dataset.opdsDl) {
+          const [catId, entryId] = target.dataset.opdsDl.split(":");
+          const cat = OPDS_CATALOGS.find(c => c.id === catId);
+          const entry = cat && cat.entries.find(x => x.id === entryId);
+          if (entry && !state.downloadedOpdsIds.includes(entry.id)) {
+            state.downloadedOpdsIds.push(entry.id);
+            const nextId = Math.max(...state.books.map(b => b.id)) + 1;
+            state.books.unshift({
+              id: nextId,
+              folder: "root",
+              title: entry.title,
+              author: entry.author,
+              pages: entry.pages,
+              currentPage: 0,
+              status: "unread",
+              lastOpen: Date.now(),
+              art: entry.art || "dune",
+              fav: false,
+              tbr: true,
+              rating: 0,
+              bookmarks: []
+            });
+            render("fast", `OPDS:download("${entry.title}")`);
+          }
+          return;
+        }
+
+        if (target.dataset.btDev) {
+          const dev = state.settings.btDevices.find(d => d.id === target.dataset.btDev);
+          if (dev) {
+            dev.connected = !dev.connected;
+            if (dev.connected) state.hardware.bluetooth = true;
+            render("fast", `Bluetooth:toggleDevice("${dev.name}")`);
+          }
           return;
         }
 
@@ -1969,6 +2332,7 @@
         }
 
         if (target.dataset.filter) {
+          state.library.searchQuery = "";
           state.library.filter = target.dataset.filter;
           state.library.page = 1;
           render("ui", `LibraryView:filter("${state.library.filter}")`);
@@ -2010,6 +2374,21 @@
           } else if (s === "flashEveryN") {
             const steps = [8, 12, 20, 0];
             state.settings.flashEveryN = steps[(steps.indexOf(state.settings.flashEveryN) + 1) % steps.length];
+          } else if (s === "autoSleepMins") {
+            const steps = [5, 10, 15, 30, 0];
+            state.settings.autoSleepMins = steps[(steps.indexOf(state.settings.autoSleepMins) + 1) % steps.length];
+          } else if (s === "wifiAutoOffMins") {
+            const steps = [2, 5, 10, 0];
+            state.settings.wifiAutoOffMins = steps[(steps.indexOf(state.settings.wifiAutoOffMins) + 1) % steps.length];
+          } else if (s === "gestureTopLeft" || s === "gestureTopRight") {
+            const order = ["quick_controls", "bookmark", "night", "frontlight", "none"];
+            state.settings[s] = order[(order.indexOf(state.settings[s]) + 1) % order.length];
+          } else if (s === "gestureBottomSwipe") {
+            const order = ["reader_hud", "controls", "library", "none"];
+            state.settings.gestureBottomSwipe = order[(order.indexOf(state.settings.gestureBottomSwipe) + 1) % order.length];
+          } else if (s === "gestureHwKeys") {
+            const order = ["page_turn", "inverted", "frontlight"];
+            state.settings.gestureHwKeys = order[(order.indexOf(state.settings.gestureHwKeys) + 1) % order.length];
           } else if (s === "defaultLibraryView") {
             state.settings.defaultLibraryView = state.settings.defaultLibraryView === "grid" ? "list" : "grid";
             state.library.viewMode = state.settings.defaultLibraryView;
@@ -2058,6 +2437,15 @@
           } else if (sid === "warmth") {
             state.hardware.warmth = val;
             render("fast", `Hardware:setWarmthPct(${val})`);
+          } else if (sid === "contrast") {
+            state.settings.readerContrast = Math.max(10, val);
+            render("fast", `ReaderOverlay:ChangeContrast(${state.settings.readerContrast})`);
+          } else if (sid === "spacing") {
+            state.settings.readerLineSpacing = Math.max(10, val);
+            render("fast", `ReaderOverlay:SetLineSpace(${state.settings.readerLineSpacing})`);
+          } else if (sid === "margins") {
+            state.settings.readerMargins = Math.max(10, val);
+            render("fast", `ReaderOverlay:SetPageMargins(${state.settings.readerMargins})`);
           } else if (sid === "scrubber") {
             const book = state.books.find(b => b.id === state.readingBookId);
             if (book) {
@@ -2094,6 +2482,75 @@
         } else if (act === "close-controls") {
           state.quickControlsOpen = false;
           render("ui", "QuickControls:closeDrawer()");
+        } else if (act === "open-search") {
+          state.searchDraft = state.library.searchQuery || "";
+          state.searchModalOpen = true;
+          render("ui", "KeyboardModal:onShow()");
+        } else if (act === "close-search") {
+          state.searchModalOpen = false;
+          render("ui", "KeyboardModal:closeModal()");
+        } else if (act === "submit-search") {
+          state.library.searchQuery = state.searchDraft.trim();
+          state.library.page = 1;
+          state.searchModalOpen = false;
+          render("ui", `LibraryView:search("${state.library.searchQuery}")`);
+        } else if (act === "clear-search") {
+          state.library.searchQuery = "";
+          state.library.page = 1;
+          render("ui", "LibraryView:clearSearch()");
+        } else if (act === "open-opds") {
+          pushHistory();
+          state.activeTab = "settings";
+          state.settingsSubview = "opds";
+          state.opdsPage = 1;
+          render("ui", "SettingsView:open('opds')");
+        } else if (act === "opds-prev") {
+          state.opdsPage = Math.max(1, state.opdsPage - 1);
+          render("ui", "OPDS:prevPage()");
+        } else if (act === "opds-next") {
+          state.opdsPage += 1;
+          render("ui", "OPDS:nextPage()");
+        } else if (act === "hub-prev") {
+          state.settingsHubPage = Math.max(1, state.settingsHubPage - 1);
+          render("ui", "SettingsHub:prevPage()");
+        } else if (act === "hub-next") {
+          state.settingsHubPage += 1;
+          render("ui", "SettingsHub:nextPage()");
+        } else if (act === "verify-sleep") {
+          state.modalAction = {
+            kind: "Sleep Screen Verification",
+            title: state.settings.sleepWallpaper === "disable" ? "Screensaver Disabled" : `Screensaver Active (${SLEEP_WALLPAPER_LABELS[state.settings.sleepWallpaper]})`,
+            desc: "PaperOSShell passes Suspend directly through to KOReader's native Screensaver module so covers, custom images, and messages display without flicker or blocking."
+          };
+          render("ui", "Hardware:verifyScreensaver()");
+        } else if (act === "export-backup") {
+          const payload = { settings: state.settings, books: state.books, time: new Date().toTimeString().slice(0, 5) };
+          localStorage.setItem("aeraos_backup_v2", JSON.stringify(payload));
+          state.lastBackupTime = payload.time;
+          state.modalAction = {
+            kind: "Backup Saved",
+            title: "Exported AeraOS Backup",
+            desc: `Saved nav bar, quick controls, favorites, TBR, gestures, and stats at ${payload.time}.`
+          };
+          render("ui", "Data:exportBackup()");
+        } else if (act === "import-backup") {
+          const raw = localStorage.getItem("aeraos_backup_v2");
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw);
+              if (parsed.settings) Object.assign(state.settings, parsed.settings);
+              state.lastBackupTime = parsed.time || state.lastBackupTime;
+              render("ui", "Data:importBackup()");
+            } catch (_) {}
+          }
+        } else if (act === "speak-page") {
+          const book = state.books.find(b => b.id === state.readingBookId);
+          state.modalAction = {
+            kind: "Bluetooth Audio / VoiceOver",
+            title: "Speaking Current Page",
+            desc: `Broadcasting TTS audio for "${book ? book.title : "Book"}" (p. ${book ? book.currentPage : 1}) over ${state.hardware.bluetooth ? "connected Bluetooth Audio" : "device audio"}.`
+          };
+          render("ui", "Hardware:speakText()");
         } else if (act === "customize-qc") {
           state.quickControlsOpen = false;
           state.readingBookId = null;
@@ -2274,17 +2731,31 @@
           return;
         }
 
-        if (state.readingBookId !== null && !state.readerOverlayOpen && bottomEdge && dy < -36 && Math.abs(dy) > Math.abs(dx)) {
-          if (state.settings.minimalReader && !state.settings.lockdownMode) {
-            suppressNextClick = true;
-            state.readerOverlayOpen = true;
-            state.readerHudTab = "browse";
-            render("ui", "ReaderOverlay:onSwipeUp()");
+        if (bottomEdge && dy < -36 && Math.abs(dy) > Math.abs(dx)) {
+          if (state.readingBookId !== null && !state.readerOverlayOpen) {
+            if (state.settings.minimalReader && !state.settings.lockdownMode) {
+              suppressNextClick = true;
+              state.readerOverlayOpen = true;
+              state.readerHudTab = "browse";
+              render("ui", "ReaderOverlay:onSwipeUp()");
+            }
+            return;
+          } else if (state.readingBookId === null) {
+            const actSwipe = state.settings.gestureBottomSwipe;
+            if (actSwipe === "controls") {
+              suppressNextClick = true;
+              state.quickControlsOpen = true;
+              render("ui", "Gesture:BottomSwipeControls()");
+              return;
+            } else if (actSwipe === "library") {
+              suppressNextClick = true;
+              executeAction("library", false, true);
+              return;
+            }
           }
-          return;
         }
 
-        if (!state.readerOverlayOpen && !state.modalAction && !state.contextBookId && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        if (!state.readerOverlayOpen && !state.modalAction && !state.contextBookId && !state.searchModalOpen && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           suppressNextClick = true;
           const delta = dx < 0 ? 1 : -1;
           if (state.readingBookId !== null) {
@@ -2316,8 +2787,19 @@
         render("full", "Refresh:full('all')");
       });
 
-      document.getElementById("hw-prev-btn").addEventListener("click", () => turnReaderPage(-1));
-      document.getElementById("hw-next-btn").addEventListener("click", () => turnReaderPage(1));
+      function handleHwPageBtn(dir) {
+        const mode = state.settings.gestureHwKeys;
+        if (mode === "frontlight") {
+          state.hardware.brightness = Math.max(0, Math.min(100, state.hardware.brightness + dir * 10));
+          state.hardware.frontlightOn = state.hardware.brightness > 0;
+          render("fast", `HardwareKey:brightness(${state.hardware.brightness})`);
+        } else {
+          turnReaderPage(mode === "inverted" ? -dir : dir);
+        }
+      }
+
+      document.getElementById("hw-prev-btn").addEventListener("click", () => handleHwPageBtn(-1));
+      document.getElementById("hw-next-btn").addEventListener("click", () => handleHwPageBtn(1));
 
       render("ui", "AeraOSShell:init()");
     })();

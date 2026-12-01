@@ -285,6 +285,155 @@ function Hardware:toggleBluetooth()
     return next_val
 end
 
+function Hardware:getBluetoothDevices(settings)
+    if settings and type(settings.bt_devices) == "table" and #settings.bt_devices > 0 then
+        return settings.bt_devices
+    end
+    return {
+        { id = "turner", name = "Kindle Turner Pro", kind = "HID Page Turner", connected = true },
+        { id = "audio", name = "Monochrome Buds", kind = "BT Audio / TTS", connected = false },
+        { id = "kb", name = "E-Ink Mini Key", kind = "HID Keyboard", connected = false },
+    }
+end
+
+function Hardware:toggleBluetoothDevice(settings, dev_id)
+    local list = self:getBluetoothDevices(settings)
+    if settings then
+        settings.bt_devices = list
+    end
+    for _, d in ipairs(list) do
+        if d.id == dev_id then
+            d.connected = not d.connected
+            if d.connected and not self:isBluetoothOn() and self:hasBluetooth() then
+                self:toggleBluetooth()
+            end
+            return d.connected, d
+        end
+    end
+    return false, nil
+end
+
+function Hardware:speakText(text)
+    local spoken = false
+    pcall(function()
+        UIManager:broadcastEvent(Event:new("SpeakText", text or ""))
+        spoken = true
+    end)
+    return spoken
+end
+
+function Hardware:touchActivity()
+    self._last_activity_ts = os.time()
+    return self._last_activity_ts
+end
+
+function Hardware:getPowerTimers(settings)
+    local auto_sleep = (settings and settings.auto_sleep_mins)
+        or (G_reader_settings and G_reader_settings.readSetting and G_reader_settings:readSetting("auto_suspend_timeout_minutes"))
+        or 10
+    local wifi_off = (settings and settings.wifi_auto_off_mins)
+        or (G_reader_settings and G_reader_settings.readSetting and G_reader_settings:readSetting("wifi_auto_off_minutes"))
+        or 5
+    return {
+        auto_sleep_mins = tonumber(auto_sleep) or 10,
+        wifi_auto_off_mins = tonumber(wifi_off) or 5,
+    }
+end
+
+function Hardware:setPowerTimer(settings, kind, mins)
+    local val = tonumber(mins) or 0
+    if settings then
+        if kind == "sleep" then
+            settings.auto_sleep_mins = val
+        elseif kind == "wifi" then
+            settings.wifi_auto_off_mins = val
+        end
+    end
+    if G_reader_settings and G_reader_settings.saveSetting then
+        if kind == "sleep" then
+            G_reader_settings:saveSetting("auto_suspend_timeout_minutes", val)
+        elseif kind == "wifi" then
+            G_reader_settings:saveSetting("wifi_auto_off_minutes", val)
+        end
+    end
+    return val
+end
+
+function Hardware:checkPowerTimers(settings, elapsed_override_secs)
+    local timers = self:getPowerTimers(settings)
+    local last = self._last_activity_ts or os.time()
+    local idle_mins = (elapsed_override_secs or math.max(0, os.time() - last)) / 60
+    local actions_taken = {}
+    if timers.wifi_auto_off_mins > 0 and idle_mins >= timers.wifi_auto_off_mins and self:isWifiOn() then
+        self:toggleWifi()
+        table.insert(actions_taken, "wifi_off")
+    end
+    if timers.auto_sleep_mins > 0 and idle_mins >= timers.auto_sleep_mins then
+        self:triggerSleep()
+        table.insert(actions_taken, "auto_sleep")
+    end
+    return actions_taken
+end
+
+function Hardware:verifyScreensaver()
+    local ss_type = self:getSleepWallpaper()
+    local has_mod = safe_require("ui/screensaver") ~= nil
+    return {
+        ok = (ss_type ~= nil),
+        screensaver_type = ss_type,
+        koreader_module = has_mod,
+        status = (ss_type == "disable") and "Disabled" or ("Active (" .. ss_type .. ")"),
+    }
+end
+
+function Hardware:triggerSleep()
+    pcall(function()
+        local ss = safe_require("ui/screensaver")
+        if ss and ss.setup and self:getSleepWallpaper() ~= "disable" then
+            ss:setup()
+        end
+        UIManager:sendEvent(Event:new("Suspend"))
+    end)
+    return true
+end
+
+function Hardware:getReadingEta(filepath, page, total, toc, settings)
+    local now = os.time()
+    if not self._read_sessions then
+        self._read_sessions = {}
+    end
+    local key = filepath or "default"
+    local sess = self._read_sessions[key]
+    if not sess then
+        sess = { start_time = now - 300, start_page = math.max(1, (page or 1) - 3) }
+        self._read_sessions[key] = sess
+    end
+    local mins_elapsed = math.max(1, (now - sess.start_time) / 60)
+    local pages_read = math.max(1, (page or 1) - sess.start_page)
+    local pages_per_min = pages_read / mins_elapsed
+    local pages_per_hr = clamp(math.floor(pages_per_min * 60 + 0.5), 12, 120)
+
+    local remaining_pages = math.max(0, (total or 1) - (page or 1))
+    local book_mins = math.max(0, math.floor((remaining_pages / (pages_per_hr / 60)) + 0.5))
+
+    local next_ch_page = total or 1
+    if type(toc) == "table" then
+        for _, ch in ipairs(toc) do
+            if ch.page and ch.page > (page or 1) and ch.page < next_ch_page then
+                next_ch_page = ch.page
+            end
+        end
+    end
+    local ch_pages = math.max(1, next_ch_page - (page or 1))
+    local ch_mins = math.max(1, math.floor((ch_pages / (pages_per_hr / 60)) + 0.5))
+
+    return {
+        pages_per_hr = pages_per_hr,
+        chapter_mins = ch_mins,
+        book_mins = book_mins,
+    }
+end
+
 function Hardware:recordBatterySample()
     local bat = self:getBattery()
     local now = os.time()

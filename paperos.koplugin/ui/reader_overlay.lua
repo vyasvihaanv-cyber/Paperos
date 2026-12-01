@@ -17,6 +17,7 @@ local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 
 local Components = require("ui/components")
+local Hardware = require("core/hardware")
 local Refresh = require("core/refresh")
 local Theme = require("core/theme")
 
@@ -198,6 +199,7 @@ function ReaderOverlay:buildUI()
     -- HUD Tab Switcher
     local tab_defs = {
         { id = "browse", label = "Browse" },
+        { id = "tune", label = "Tune" },
         { id = "toc", label = "TOC" },
         { id = "marks", label = "Bookmarks" },
         { id = "info", label = "Details" },
@@ -364,8 +366,58 @@ function ReaderOverlay:buildUI()
                 })
             end
         end
+    elseif self.hud_tab == "tune" then
+        local settings = (self.plugin and self.plugin.settings) or {}
+        local contrast = settings.reader_contrast or 60
+        local spacing = settings.reader_line_spacing or 40
+        local margins = settings.reader_margins or 50
+
+        table.insert(bottom_body, Components.StepSlider{
+            label = "Ink Contrast",
+            width = inner_w,
+            value_pct = contrast,
+            readout = string.format("%d%%", contrast),
+            on_change = function(v)
+                if self.plugin then self.plugin:setSetting("reader_contrast", v) end
+                UIManager:sendEvent(Event:new("ChangeContrast", math.max(0.2, v / 50)))
+                self:buildUI()
+                Refresh:fast(self, self.bottom_bar.dimen)
+            end,
+        })
+        table.insert(bottom_body, VerticalSpan:new{ width = Theme:s(8) })
+        table.insert(bottom_body, Components.StepSlider{
+            label = "Line Spacing",
+            width = inner_w,
+            value_pct = spacing,
+            readout = string.format("%.1fx", 1.0 + (spacing / 100)),
+            on_change = function(v)
+                if self.plugin then self.plugin:setSetting("reader_line_spacing", v) end
+                UIManager:sendEvent(Event:new("SetLineSpace", math.floor(80 + v * 1.2)))
+                self:buildUI()
+                Refresh:fast(self, self.bottom_bar.dimen)
+            end,
+        })
+        table.insert(bottom_body, VerticalSpan:new{ width = Theme:s(8) })
+        table.insert(bottom_body, Components.StepSlider{
+            label = "Page Margins",
+            width = inner_w,
+            value_pct = margins,
+            readout = string.format("%dpx", math.floor(margins * 0.8)),
+            on_change = function(v)
+                if self.plugin then self.plugin:setSetting("reader_margins", v) end
+                local m = math.floor(v * 0.8)
+                UIManager:sendEvent(Event:new("SetPageMargins", { m, m, m, m }))
+                self:buildUI()
+                Refresh:fast(self, self.bottom_bar.dimen)
+            end,
+        })
     elseif self.hud_tab == "info" or self.hud_tab == "endbook" then
         local is_end = (self.hud_tab == "endbook")
+        local eta = Hardware:getReadingEta(info.filepath, info.page, info.total, info.toc, self.plugin and self.plugin.settings)
+        local book_hrs = math.floor(eta.book_mins / 60)
+        local book_rem_m = eta.book_mins % 60
+        local book_eta_str = (book_hrs > 0) and string.format("%dh %dm", book_hrs, book_rem_m) or string.format("%dm", book_rem_m)
+
         table.insert(bottom_body, TextWidget:new{
             text = is_end and "Book Finished!" or info.title,
             face = Theme:serifBold(15),
@@ -376,7 +428,7 @@ function ReaderOverlay:buildUI()
         table.insert(bottom_body, TextWidget:new{
             text = is_end
                 and string.format("Completed %d pages of %s.", info.total, info.title)
-                or string.format("%s · Page %d of %d (%d%%)", info.authors ~= "" and info.authors or "Reader", info.page, info.total, info.pct),
+                or string.format("%s · %d pg/hr · Ch ~%dm · Book ~%s left", info.authors ~= "" and info.authors or "Reader", eta.pages_per_hr, eta.chapter_mins, book_eta_str),
             face = Theme:small(11),
             fgcolor = Theme.ink_secondary,
             max_width = inner_w,
@@ -389,7 +441,7 @@ function ReaderOverlay:buildUI()
                 filled = true,
                 font_size = 11,
                 pad_v = 4,
-                pad_h = 12,
+                pad_h = 10,
                 on_tap = function()
                     if is_end then
                         self:closeOverlay()
@@ -405,12 +457,23 @@ function ReaderOverlay:buildUI()
                     end
                 end,
             },
-            HorizontalSpan:new{ width = Theme:s(8) },
+            HorizontalSpan:new{ width = Theme:s(6) },
+            Components.PillBadge{
+                text = "Read Aloud",
+                subtle = true,
+                font_size = 11,
+                pad_v = 4,
+                pad_h = 10,
+                on_tap = function()
+                    Hardware:speakText(info.title .. " page " .. tostring(info.page))
+                end,
+            },
+            HorizontalSpan:new{ width = Theme:s(6) },
             Components.PillBadge{
                 text = "Keep Reading",
                 font_size = 11,
                 pad_v = 4,
-                pad_h = 12,
+                pad_h = 10,
                 on_tap = function()
                     self:closeOverlay()
                 end,
@@ -418,6 +481,7 @@ function ReaderOverlay:buildUI()
         })
     else
         -- "browse" tab
+        local eta = Hardware:getReadingEta(info.filepath, info.page, info.total, info.toc, self.plugin and self.plugin.settings)
         local cur_font = (self.plugin and self.plugin.settings and self.plugin.settings.reader_font_family == "sans") and "Sans" or "Serif"
         local marked = self:hasBookmark(info.filepath, info.page)
         local font_row = HorizontalGroup:new{
@@ -479,9 +543,10 @@ function ReaderOverlay:buildUI()
             LeftContainer:new{
                 dimen = Geom:new{ w = math.floor(inner_w * 0.42), h = Theme:s(26) },
                 TextWidget:new{
-                    text = string.format("p. %d / %d (%d%%)", info.page, info.total, info.pct),
-                    face = Theme:sansBold(12),
+                    text = string.format("p. %d/%d (%d%%) · Ch ~%dm", info.page, info.total, info.pct, eta.chapter_mins),
+                    face = Theme:sansBold(11),
                     fgcolor = Theme.ink,
+                    max_width = math.floor(inner_w * 0.41),
                 },
             },
             RightContainer:new{
@@ -491,7 +556,7 @@ function ReaderOverlay:buildUI()
         }
 
         local scrubber = Components.StepSlider{
-            label = "Jump to Position",
+            label = string.format("Jump to Position (%d pg/hr)", eta.pages_per_hr),
             width = inner_w,
             value_pct = info.pct,
             readout = string.format("%d%%", info.pct),

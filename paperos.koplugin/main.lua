@@ -23,6 +23,7 @@ local Data = require("core/data")
 local PaperOSShell = require("ui/shell")
 local QuickControls = require("ui/quick_controls")
 local BookMenu = require("ui/book_menu")
+local KeyboardModal = require("ui/keyboard_modal")
 local Hardware = require("core/hardware")
 local ReaderOverlay = require("ui/reader_overlay")
 local Refresh = require("core/refresh")
@@ -50,9 +51,25 @@ local DEFAULT_SETTINGS = {
     ui_font = "sans", -- "sans" | "serif" | "compact"
     wallpaper = "dots", -- "none" | "dots" | "grid" | "waves"
     reader_font_family = "serif", -- "serif" | "sans"
+    reader_contrast = 60,
+    reader_line_spacing = 40,
+    reader_margins = 50,
     incognito_mode = false,
     lockdown_mode = false,
     lighting_schedule = "off", -- "off" | "night_sync" | "evening"
+    auto_sleep_mins = 10,
+    wifi_auto_off_mins = 5,
+    bt_page_turner = true,
+    bt_audio_tts = false,
+    bt_devices = {
+        { id = "turner", name = "Kindle Turner Pro", kind = "HID Page Turner", connected = true },
+        { id = "audio", name = "Monochrome Buds", kind = "BT Audio / TTS", connected = false },
+        { id = "kb", name = "E-Ink Mini Key", kind = "HID Keyboard", connected = false },
+    },
+    gesture_top_left = "quick_controls",
+    gesture_top_right = "bookmark",
+    gesture_bottom_swipe = "reader_hud",
+    gesture_hw_keys = "page_turn",
     favorites = {},
     tbr_books = {},
     bookmarks = {},
@@ -440,6 +457,29 @@ function PaperOS:showBookMenu(book, on_updated)
     return bm
 end
 
+function PaperOS:showKeyboardSearch(initial_query, on_submit)
+    local kb = KeyboardModal:new{
+        plugin = self,
+        query = initial_query or "",
+        on_submit = on_submit,
+    }
+    UIManager:show(kb)
+    return kb
+end
+
+function PaperOS:onSuspend()
+    -- Pass through cleanly so KOReader native Screensaver displays over PaperOSShell
+    self:saveSettings()
+    return false
+end
+
+function PaperOS:onResume()
+    Hardware:touchActivity()
+    Hardware:recordBatterySample()
+    Hardware:applyLightingSchedule(self.settings and self.settings.lighting_schedule)
+    return false
+end
+
 function PaperOS:showReaderOverlay()
     local overlay = ReaderOverlay:new{
         plugin = self,
@@ -453,6 +493,7 @@ function PaperOS:openBook(filepath)
     if not filepath or filepath == "" then
         return false
     end
+    Hardware:touchActivity()
     if self.shell and self.shell.captureSnapshot then
         self.return_state = self.shell:captureSnapshot()
     end
