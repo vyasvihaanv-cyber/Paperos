@@ -641,60 +641,80 @@ local function build_device_subview(shell, content_w, content_h)
     local inner_w = content_w - pad_x * 2
     local props = Hardware:getDeviceProperties(plugin.settings)
 
+    local is_landscape = (content_w > content_h) and inner_w >= Theme:s(520)
     local header_h = Theme:s(28)
     local footer_h = Theme:s(36)
     local actions_h = Theme:s(38)
-    local row_h = Theme:s(34)
+    local row_h = Theme:s(is_landscape and 32 or 34)
     local avail_h = math.max(Theme:s(140), content_h - header_h - footer_h - actions_h - Theme:s(36))
-    local per_page = math.max(4, math.floor(avail_h / row_h))
+    local rows_per_col = math.max(4, math.floor(avail_h / row_h))
+    local per_page = is_landscape and (rows_per_col * 2) or rows_per_col
     local total_pages = math.max(1, math.ceil(#props / per_page))
     local cur_page = math.max(1, math.min(total_pages, shell.customizer_page or 1))
     shell.customizer_page = cur_page
 
     local start_idx = (cur_page - 1) * per_page + 1
     local end_idx = math.min(#props, start_idx + per_page - 1)
-    local row_inner_w = inner_w - Theme:s(24)
-    local left_w = math.floor(row_inner_w * 0.38)
-    local right_w = row_inner_w - left_w
 
-    local list_group = VerticalGroup:new{ align = "left" }
-    for idx = start_idx, end_idx do
-        local p = props[idx]
-        table.insert(list_group, FrameContainer:new{
-            bordersize = 0,
-            padding_top = Theme:s(6),
-            padding_bottom = Theme:s(6),
-            padding_left = Theme:s(12),
-            padding_right = Theme:s(12),
-            background = Theme.paper,
-            HorizontalGroup:new{
-                align = "center",
-                LeftContainer:new{
-                    dimen = Geom:new{ w = left_w, h = Theme:s(20) },
-                    TextWidget:new{
-                        text = p.label,
-                        face = Theme:small(11),
-                        fgcolor = Theme.ink_secondary,
-                        max_width = left_w,
+    local function build_prop_card(from_i, to_i, card_w)
+        local row_inner_w = card_w - Theme:s(24)
+        local left_w = math.floor(row_inner_w * 0.40)
+        local right_w = row_inner_w - left_w
+        local list_group = VerticalGroup:new{ align = "left" }
+        for idx = from_i, to_i do
+            local p = props[idx]
+            table.insert(list_group, FrameContainer:new{
+                bordersize = 0,
+                padding_top = Theme:s(is_landscape and 5 or 6),
+                padding_bottom = Theme:s(is_landscape and 5 or 6),
+                padding_left = Theme:s(12),
+                padding_right = Theme:s(12),
+                background = Theme.paper,
+                HorizontalGroup:new{
+                    align = "center",
+                    LeftContainer:new{
+                        dimen = Geom:new{ w = left_w, h = Theme:s(20) },
+                        TextWidget:new{
+                            text = p.label,
+                            face = Theme:small(11),
+                            fgcolor = Theme.ink_secondary,
+                            max_width = left_w,
+                        },
+                    },
+                    RightContainer:new{
+                        dimen = Geom:new{ w = right_w, h = Theme:s(20) },
+                        TextWidget:new{
+                            text = p.value,
+                            face = Theme:sansBold(11),
+                            fgcolor = Theme.ink,
+                            max_width = right_w,
+                        },
                     },
                 },
-                RightContainer:new{
-                    dimen = Geom:new{ w = right_w, h = Theme:s(20) },
-                    TextWidget:new{
-                        text = p.value,
-                        face = Theme:sansBold(12),
-                        fgcolor = Theme.ink,
-                        max_width = right_w,
-                    },
-                },
-            },
-        })
-        if idx < end_idx then
-            table.insert(list_group, LineWidget:new{
-                dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) },
-                background = Theme.border_light,
             })
+            if idx < to_i then
+                table.insert(list_group, LineWidget:new{
+                    dimen = Geom:new{ w = card_w - Theme:s(2), h = Theme:s(1) },
+                    background = Theme.border_light,
+                })
+            end
         end
+        return Components.CardFrame{ padding = 0, child = list_group }
+    end
+
+    local body_cards
+    if is_landscape and end_idx - start_idx + 1 > rows_per_col then
+        local col_gap = Theme:s(10)
+        local col_w = math.floor((inner_w - col_gap) / 2)
+        local mid_idx = start_idx + rows_per_col - 1
+        body_cards = HorizontalGroup:new{
+            align = "top",
+            build_prop_card(start_idx, mid_idx, col_w),
+            HorizontalSpan:new{ width = col_gap },
+            build_prop_card(mid_idx + 1, end_idx, inner_w - col_w - col_gap),
+        }
+    else
+        body_cards = build_prop_card(start_idx, end_idx, inner_w)
     end
 
     local side_w = math.floor(inner_w * 0.28)
@@ -788,7 +808,7 @@ local function build_device_subview(shell, content_w, content_h)
             align = "left",
             subview_toolbar(inner_w, "Live hardware, battery drain & OS telemetry", refresh_btn),
             VerticalSpan:new{ width = Theme:s(6) },
-            Components.CardFrame{ padding = 0, child = list_group },
+            body_cards,
             VerticalSpan:new{ width = Theme:s(6) },
             pager,
             VerticalSpan:new{ width = Theme:s(4) },
@@ -1977,24 +1997,44 @@ function SettingsView.build(shell, content_w, content_h)
         },
     }
 
-    local avail_h = math.max(Theme:s(160), (content_h or Theme:s(520)) - Theme:s(96))
-    local per_page = math.max(4, math.floor(avail_h / Theme:s(46)))
+    local is_landscape = (content_w > (content_h or Theme:s(520))) and inner_w >= Theme:s(520)
+    local avail_h = math.max(Theme:s(150), (content_h or Theme:s(520)) - Theme:s(96))
+    local rows_per_col = math.max(3, math.floor(avail_h / Theme:s(46)))
+    local per_page = is_landscape and (rows_per_col * 2) or math.max(4, rows_per_col)
     local total_pages = math.max(1, math.ceil(#hub_rows / per_page))
     local cur_page = math.max(1, math.min(total_pages, shell.settings_hub_page or 1))
     shell.settings_hub_page = cur_page
 
     local s_idx = (cur_page - 1) * per_page + 1
     local e_idx = math.min(#hub_rows, s_idx + per_page - 1)
-    local group = VerticalGroup:new{ align = "left" }
-    for idx = s_idx, e_idx do
-        local r = hub_rows[idx]
-        table.insert(group, make_setting_row(row_inner_w, r[1], r[2], r[3], r[4], r[5]))
-        if idx < e_idx then
-            table.insert(group, LineWidget:new{ dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) }, background = Theme.border_light })
+
+    local function build_hub_card(from_i, to_i, card_w)
+        local c_row_inner_w = card_w - Theme:s(24)
+        local group = VerticalGroup:new{ align = "left" }
+        for idx = from_i, to_i do
+            local r = hub_rows[idx]
+            table.insert(group, make_setting_row(c_row_inner_w, r[1], r[2], r[3], r[4], r[5]))
+            if idx < to_i then
+                table.insert(group, LineWidget:new{ dimen = Geom:new{ w = card_w - Theme:s(2), h = Theme:s(1) }, background = Theme.border_light })
+            end
         end
+        return Components.CardFrame{ padding = 0, child = group }
     end
 
-    local menus_card = Components.CardFrame{ padding = 0, child = group }
+    local menus_card
+    if is_landscape and (e_idx - s_idx + 1) > rows_per_col then
+        local col_gap = Theme:s(10)
+        local col_w = math.floor((inner_w - col_gap) / 2)
+        local mid_idx = s_idx + rows_per_col - 1
+        menus_card = HorizontalGroup:new{
+            align = "top",
+            build_hub_card(s_idx, mid_idx, col_w),
+            HorizontalSpan:new{ width = col_gap },
+            build_hub_card(mid_idx + 1, e_idx, inner_w - col_w - col_gap),
+        }
+    else
+        menus_card = build_hub_card(s_idx, e_idx, inner_w)
+    end
 
     local side_w = math.floor(inner_w * 0.28)
     local footer_h = Theme:s(30)

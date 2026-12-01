@@ -42,20 +42,28 @@ local function next_sort(current)
     return "recent"
 end
 
-local function resolve_grid_dims(settings)
+local function resolve_grid_dims(settings, is_landscape)
     local preset = (settings and settings.lockdown_mode) and "2x2" or (settings and settings.grid_preset or "3x2")
     if preset == "2x2" then
         return 2, 2, 4
     elseif preset == "3x3" then
+        if is_landscape then
+            return 5, 2, 10
+        end
         return 3, 3, 9
+    end
+    if is_landscape then
+        return 4, 2, 8
     end
     return 3, 2, 6
 end
+LibraryView.resolve_grid_dims = resolve_grid_dims
 
 function LibraryView.build(shell, content_w, content_h)
     local plugin = shell.plugin
     local settings = plugin.settings
     local state = shell.library_state
+    local is_landscape = (content_w > content_h)
     local pad_x = Theme:s(16)
     local inner_w = content_w - pad_x * 2
 
@@ -72,8 +80,9 @@ function LibraryView.build(shell, content_w, content_h)
         }, settings)
     state.current_dir = scan.dir
 
-    local cols, rows, grid_per_page = resolve_grid_dims(settings)
-    local list_per_page = (settings and settings.lockdown_mode) and 3 or 6
+    local cols, rows, grid_per_page = resolve_grid_dims(settings, is_landscape)
+    local list_per_page = (settings and settings.lockdown_mode) and 3
+        or (is_landscape and math.max(4, math.min(6, math.floor(math.max(Theme:s(180), content_h - Theme:s(120)) / Theme:s(46)))) or 6)
     local per_page = (state.view_mode == "grid") and grid_per_page or list_per_page
     local total_items = #scan.items
     local total_pages = math.max(1, math.ceil(total_items / per_page))
@@ -265,10 +274,13 @@ function LibraryView.build(shell, content_w, content_h)
         }
     elseif state.view_mode == "grid" then
         local gap_x = Theme:s(12)
-        local gap_y = Theme:s(10)
+        local gap_y = is_landscape and Theme:s(8) or Theme:s(10)
         local card_w = math.floor((inner_w - gap_x * (cols - 1)) / cols)
         local card_h = math.floor((body_h - gap_y * (rows - 1)) / rows)
-        local cover_h = math.max(Theme:s(64), card_h - Theme:s(42))
+        local cover_h = math.max(Theme:s(60), card_h - Theme:s(40))
+        local cover_w = is_landscape
+            and math.min(card_w, math.max(Theme:s(46), math.floor(cover_h * 0.72)))
+            or card_w
 
         local grid = VerticalGroup:new{ align = "left" }
         for r = 0, rows - 1 do
@@ -279,6 +291,12 @@ function LibraryView.build(shell, content_w, content_h)
                 if item then
                     local is_fav = (not item.is_folder) and Data:isFavorite(item.filepath, settings)
                     local title_str = is_fav and ("* " .. item.title) or item.title
+                    local cover_box = (cover_w < card_w)
+                        and CenterContainer:new{
+                            dimen = Geom:new{ w = card_w, h = cover_h },
+                            Components.BookCoverWidget(item, cover_w, cover_h, { cover_fit = settings.cover_fit }),
+                        }
+                        or Components.BookCoverWidget(item, cover_w, cover_h, { cover_fit = settings.cover_fit })
                     local tile = Components.Tapable:new{
                         on_tap = function()
                             if item.is_folder then
@@ -299,8 +317,8 @@ function LibraryView.build(shell, content_w, content_h)
                             end)
                         end or nil,
                         VerticalGroup:new{
-                            align = "left",
-                            Components.BookCoverWidget(item, card_w, cover_h, { cover_fit = settings.cover_fit }),
+                            align = is_landscape and "center" or "left",
+                            cover_box,
                             VerticalSpan:new{ width = Theme:s(4) },
                             TextWidget:new{
                                 text = title_str,

@@ -91,9 +91,10 @@ end
 function HomeView.build(shell, content_w, content_h)
     local plugin = shell.plugin
     local settings = plugin.settings
+    local is_landscape = (content_w > content_h)
     local pad_x = Theme:s(16)
     local inner_w = content_w - pad_x * 2
-    local gap_v = Theme:s(10)
+    local gap_v = is_landscape and Theme:s(8) or Theme:s(10)
 
     local preset = settings.home_preset or "balanced"
     local show_datetime = (settings.show_datetime ~= false)
@@ -121,6 +122,8 @@ function HomeView.build(shell, content_w, content_h)
 
     -- 1. Date & Time Greeting + Optional Daily Reading Goal Card
     if show_datetime or show_goal then
+        local greet_pad = is_landscape and Theme:s(9) or Theme:s(11)
+        local greet_inner_w = inner_w - greet_pad * 2 - Theme:s(4)
         local greet_left = show_datetime
             and (greeting_for_hour() .. " · " .. os.date("%a, %b %d"))
             or greeting_for_hour()
@@ -132,16 +135,16 @@ function HomeView.build(shell, content_w, content_h)
             align = "left",
             HorizontalGroup:new{
                 LeftContainer:new{
-                    dimen = Geom:new{ w = math.floor((inner_w - Theme:s(28)) * 0.64), h = Theme:s(22) },
+                    dimen = Geom:new{ w = math.floor(greet_inner_w * 0.64), h = Theme:s(22) },
                     TextWidget:new{
                         text = greet_left,
                         face = Theme:sansBold(15),
                         fgcolor = Theme.ink,
-                        max_width = math.floor((inner_w - Theme:s(28)) * 0.62),
+                        max_width = math.floor(greet_inner_w * 0.62),
                     },
                 },
                 RightContainer:new{
-                    dimen = Geom:new{ w = (inner_w - Theme:s(28)) - math.floor((inner_w - Theme:s(28)) * 0.64), h = Theme:s(22) },
+                    dimen = Geom:new{ w = greet_inner_w - math.floor(greet_inner_w * 0.64), h = Theme:s(22) },
                     TextWidget:new{
                         text = right_lbl,
                         face = Theme:small(11),
@@ -151,154 +154,156 @@ function HomeView.build(shell, content_w, content_h)
             },
         }
         if show_goal then
-            table.insert(card_body, VerticalSpan:new{ width = Theme:s(7) })
+            table.insert(card_body, VerticalSpan:new{ width = Theme:s(6) })
             table.insert(card_body, Components.MinimalProgressBar{
-                width = inner_w - Theme:s(28),
+                width = greet_inner_w,
                 height = Theme:s(6),
                 percent = stats.goal_pct,
             })
         end
 
         table.insert(sections, Components.CardFrame{
-            padding = Theme:s(11),
+            padding = greet_pad,
             child = card_body,
         })
         table.insert(sections, VerticalSpan:new{ width = gap_v })
     end
 
-    -- 2. Continue Reading Hero Card
-    local cover_w = Theme:s(86)
-    local cover_h = Theme:s(122)
-    local hero_inner_w = inner_w - Theme:s(30)
-    local meta_w = math.max(Theme:s(120), hero_inner_w - cover_w - Theme:s(16))
+    local function build_hero_card(target_w)
+        local card_pad = is_landscape and Theme:s(11) or Theme:s(13)
+        local cover_w = is_landscape and Theme:s(76) or Theme:s(86)
+        local cover_h = is_landscape and Theme:s(108) or Theme:s(122)
+        local hero_inner_w = target_w - card_pad * 2 - Theme:s(4)
+        local meta_w = math.max(Theme:s(110), hero_inner_w - cover_w - Theme:s(14))
 
-    local hero_child
-    if current_book then
-        local pct_int = math.floor((current_book.percent or 0) * 100 + 0.5)
-        local page_info = (current_book.pages and current_book.pages > 0)
-            and string.format("Page %d of %d  ·  %d%%", current_book.current_page, current_book.pages, pct_int)
-            or string.format("%d%% complete", pct_int)
+        local hero_child
+        if current_book then
+            local pct_int = math.floor((current_book.percent or 0) * 100 + 0.5)
+            local page_info = (current_book.pages and current_book.pages > 0)
+                and string.format("Page %d of %d  ·  %d%%", current_book.current_page, current_book.pages, pct_int)
+                or string.format("%d%% complete", pct_int)
 
-        hero_child = HorizontalGroup:new{
-            align = "center",
-            Components.BookCoverWidget(current_book, cover_w, cover_h, { cover_fit = settings.cover_fit }),
-            HorizontalSpan:new{ width = Theme:s(14) },
-            VerticalGroup:new{
-                align = "left",
-                TextWidget:new{
-                    text = "CONTINUE READING",
-                    face = Theme:small(10),
-                    fgcolor = Theme.ink_muted,
-                },
-                VerticalSpan:new{ width = Theme:s(4) },
-                TextBoxWidget:new{
-                    text = current_book.title,
-                    face = Theme:serifBold(17),
-                    width = meta_w,
-                    fgcolor = Theme.ink,
-                },
-                VerticalSpan:new{ width = Theme:s(3) },
-                TextWidget:new{
-                    text = current_book.authors,
-                    face = Theme:sans(13),
-                    fgcolor = Theme.ink_secondary,
-                    max_width = meta_w,
-                },
-                VerticalSpan:new{ width = Theme:s(10) },
-                Components.MinimalProgressBar{
-                    width = meta_w,
-                    height = Theme:s(6),
-                    percent = current_book.percent,
-                },
-                VerticalSpan:new{ width = Theme:s(5) },
-                TextWidget:new{
-                    text = page_info,
-                    face = Theme:small(11),
-                    fgcolor = Theme.ink_secondary,
-                    max_width = meta_w,
-                },
-                VerticalSpan:new{ width = Theme:s(10) },
-                Components.PillBadge{
-                    text = "Continue Reading ->",
-                    filled = true,
-                    font_size = 12,
-                    pad_v = 5,
-                    pad_h = 14,
-                    on_tap = function()
-                        plugin:openBook(current_book.filepath)
-                    end,
-                },
-            },
-        }
-    else
-        hero_child = CenterContainer:new{
-            dimen = Geom:new{ w = hero_inner_w, h = cover_h },
-            VerticalGroup:new{
+            hero_child = HorizontalGroup:new{
                 align = "center",
-                TextWidget:new{
-                    text = "No recent book yet",
-                    face = Theme:serifBold(17),
-                    fgcolor = Theme.ink,
+                Components.BookCoverWidget(current_book, cover_w, cover_h, { cover_fit = settings.cover_fit }),
+                HorizontalSpan:new{ width = Theme:s(12) },
+                VerticalGroup:new{
+                    align = "left",
+                    TextWidget:new{
+                        text = "CONTINUE READING",
+                        face = Theme:small(10),
+                        fgcolor = Theme.ink_muted,
+                    },
+                    VerticalSpan:new{ width = Theme:s(4) },
+                    TextBoxWidget:new{
+                        text = current_book.title,
+                        face = Theme:serifBold(is_landscape and 15 or 17),
+                        width = meta_w,
+                        fgcolor = Theme.ink,
+                    },
+                    VerticalSpan:new{ width = Theme:s(3) },
+                    TextWidget:new{
+                        text = current_book.authors,
+                        face = Theme:sans(12),
+                        fgcolor = Theme.ink_secondary,
+                        max_width = meta_w,
+                    },
+                    VerticalSpan:new{ width = Theme:s(8) },
+                    Components.MinimalProgressBar{
+                        width = meta_w,
+                        height = Theme:s(6),
+                        percent = current_book.percent,
+                    },
+                    VerticalSpan:new{ width = Theme:s(4) },
+                    TextWidget:new{
+                        text = page_info,
+                        face = Theme:small(11),
+                        fgcolor = Theme.ink_secondary,
+                        max_width = meta_w,
+                    },
+                    VerticalSpan:new{ width = Theme:s(8) },
+                    Components.PillBadge{
+                        text = "Continue Reading ->",
+                        filled = true,
+                        font_size = 11,
+                        pad_v = 4,
+                        pad_h = 12,
+                        on_tap = function()
+                            plugin:openBook(current_book.filepath)
+                        end,
+                    },
                 },
-                VerticalSpan:new{ width = Theme:s(8) },
-                Components.PillBadge{
-                    text = "Open Library ->",
-                    filled = true,
-                    font_size = 12,
-                    pad_v = 5,
-                    pad_h = 14,
-                    on_tap = function()
-                        shell:switchTab("library")
-                    end,
+            }
+        else
+            hero_child = CenterContainer:new{
+                dimen = Geom:new{ w = hero_inner_w, h = cover_h },
+                VerticalGroup:new{
+                    align = "center",
+                    TextWidget:new{
+                        text = "No recent book yet",
+                        face = Theme:serifBold(17),
+                        fgcolor = Theme.ink,
+                    },
+                    VerticalSpan:new{ width = Theme:s(8) },
+                    Components.PillBadge{
+                        text = "Open Library ->",
+                        filled = true,
+                        font_size = 12,
+                        pad_v = 5,
+                        pad_h = 14,
+                        on_tap = function()
+                            shell:switchTab("library")
+                        end,
+                    },
                 },
-            },
+            }
+        end
+
+        return Components.CardFrame{
+            strong = true,
+            padding = card_pad,
+            on_tap = current_book and function()
+                plugin:openBook(current_book.filepath)
+            end or nil,
+            on_hold = current_book and function()
+                plugin:showBookMenu(current_book, function()
+                    shell:rebuild()
+                end)
+            end or nil,
+            child = hero_child,
         }
     end
 
-    local hero_card = Components.CardFrame{
-        strong = true,
-        padding = Theme:s(13),
-        on_tap = current_book and function()
-            plugin:openBook(current_book.filepath)
-        end or nil,
-        on_hold = current_book and function()
-            plugin:showBookMenu(current_book, function()
-                shell:rebuild()
-            end)
-        end or nil,
-        child = hero_child,
-    }
-    table.insert(sections, hero_card)
-
-    -- 3. Reading Stats & 7-Day Streak Card
-    if show_stats then
-        table.insert(sections, VerticalSpan:new{ width = gap_v })
-        local stats_inner_w = inner_w - Theme:s(26)
-        local left_stats_w = math.floor(stats_inner_w * 0.56)
+    local function build_stats_card(target_w)
+        local pad = Theme:s(10)
+        local stats_inner_w = target_w - pad * 2 - Theme:s(4)
+        local left_stats_w = math.floor(stats_inner_w * 0.54)
         local stat_col_w = math.floor(left_stats_w / 3)
 
         local function stat_block(num_str, label_str)
             return LeftContainer:new{
-                dimen = Geom:new{ w = stat_col_w, h = Theme:s(40) },
+                dimen = Geom:new{ w = stat_col_w, h = Theme:s(38) },
                 VerticalGroup:new{
                     align = "left",
                     TextWidget:new{
                         text = num_str,
-                        face = Theme:sansBold(16),
+                        face = Theme:sansBold(is_landscape and 15 or 16),
                         fgcolor = Theme.ink,
+                        max_width = stat_col_w - Theme:s(4),
                     },
                     VerticalSpan:new{ width = Theme:s(2) },
                     TextWidget:new{
                         text = label_str,
                         face = Theme:small(10),
                         fgcolor = Theme.ink_secondary,
+                        max_width = stat_col_w - Theme:s(4),
                     },
                 },
             }
         end
 
-        local stats_card = Components.CardFrame{
-            padding = Theme:s(10),
+        return Components.CardFrame{
+            padding = pad,
             child = HorizontalGroup:new{
                 align = "center",
                 HorizontalGroup:new{
@@ -307,21 +312,18 @@ function HomeView.build(shell, content_w, content_h)
                     stat_block(tostring(stats.finished_count), "Finished"),
                 },
                 RightContainer:new{
-                    dimen = Geom:new{ w = stats_inner_w - left_stats_w, h = Theme:s(42) },
-                    build_sparkline(stats.week_mins, Theme:s(26)),
+                    dimen = Geom:new{ w = stats_inner_w - left_stats_w, h = Theme:s(40) },
+                    build_sparkline(stats.week_mins, Theme:s(24)),
                 },
             },
         }
-        table.insert(sections, stats_card)
     end
 
-    -- 4. Book Strip with Tappable Source Switcher
-    if show_strip and #strip_books > 0 and content_h >= Theme:s(480) then
-        table.insert(sections, VerticalSpan:new{ width = gap_v })
-        table.insert(sections, HorizontalGroup:new{
+    local function build_strip_block(target_w, max_slots)
+        local header_row = HorizontalGroup:new{
             align = "center",
             LeftContainer:new{
-                dimen = Geom:new{ w = math.floor(inner_w * 0.55), h = Theme:s(20) },
+                dimen = Geom:new{ w = math.floor(target_w * 0.45), h = Theme:s(20) },
                 TextWidget:new{
                     text = "BOOK STRIP",
                     face = Theme:small(10),
@@ -329,7 +331,7 @@ function HomeView.build(shell, content_w, content_h)
                 },
             },
             RightContainer:new{
-                dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.55), h = Theme:s(20) },
+                dimen = Geom:new{ w = target_w - math.floor(target_w * 0.45), h = Theme:s(20) },
                 Components.PillBadge{
                     text = "Source: " .. (STRIP_LABELS[strip_src] or "Recent") .. " >",
                     subtle = true,
@@ -342,19 +344,19 @@ function HomeView.build(shell, content_w, content_h)
                     end,
                 },
             },
-        })
-        table.insert(sections, VerticalSpan:new{ width = Theme:s(6) })
+        }
 
         local strip = HorizontalGroup:new{ align = "top" }
-        local max_up = math.min(3, #strip_books)
-        local slot_gap = Theme:s(10)
-        local slot_w = math.floor((inner_w - slot_gap * 2) / 3)
-        local mini_h = Theme:s(80)
+        local max_up = math.min(max_slots, #strip_books)
+        local slot_gap = Theme:s(8)
+        local slot_w = math.floor((target_w - slot_gap * math.max(0, max_up - 1)) / math.max(1, max_up))
+        local mini_h = is_landscape and Theme:s(74) or Theme:s(80)
+        local cover_w = math.min(slot_w - Theme:s(16), math.floor(mini_h * 0.72))
 
         for i = 1, max_up do
             local b = strip_books[i]
             local card = Components.CardFrame{
-                padding = Theme:s(8),
+                padding = Theme:s(7),
                 on_tap = function()
                     plugin:openBook(b.filepath)
                 end,
@@ -365,13 +367,16 @@ function HomeView.build(shell, content_w, content_h)
                 end,
                 child = VerticalGroup:new{
                     align = "center",
-                    Components.BookCoverWidget(b, slot_w - Theme:s(18), mini_h, { cover_fit = settings.cover_fit }),
-                    VerticalSpan:new{ width = Theme:s(5) },
+                    CenterContainer:new{
+                        dimen = Geom:new{ w = slot_w - Theme:s(16), h = mini_h },
+                        Components.BookCoverWidget(b, cover_w, mini_h, { cover_fit = settings.cover_fit }),
+                    },
+                    VerticalSpan:new{ width = Theme:s(4) },
                     TextWidget:new{
                         text = b.title,
                         face = Theme:sansBold(11),
                         fgcolor = Theme.ink,
-                        max_width = slot_w - Theme:s(18),
+                        max_width = slot_w - Theme:s(16),
                     },
                 },
             }
@@ -380,16 +385,20 @@ function HomeView.build(shell, content_w, content_h)
                 table.insert(strip, HorizontalSpan:new{ width = slot_gap })
             end
         end
-        table.insert(sections, strip)
+
+        return VerticalGroup:new{
+            align = "left",
+            header_row,
+            VerticalSpan:new{ width = Theme:s(6) },
+            strip,
+        }
     end
 
-    -- 5. Daily Literary Quote Footer (tap cycles quote with scoped Refresh:fast)
-    if show_quote then
-        table.insert(sections, VerticalSpan:new{ width = gap_v })
+    local function build_quote_card(target_w)
         local quote = Data:getQuote(shell.quote_index)
         local quote_card
         quote_card = Components.CardFrame{
-            padding = Theme:s(10),
+            padding = is_landscape and Theme:s(9) or Theme:s(10),
             background = Theme.surface_subtle,
             on_tap = function()
                 shell.quote_index = Data:nextQuoteIndex(shell.quote_index)
@@ -401,7 +410,7 @@ function HomeView.build(shell, content_w, content_h)
                 TextBoxWidget:new{
                     text = '"' .. quote.text .. '"',
                     face = Theme:serif(12),
-                    width = inner_w - Theme:s(24),
+                    width = target_w - Theme:s(24),
                     fgcolor = Theme.ink,
                 },
                 VerticalSpan:new{ width = Theme:s(4) },
@@ -409,22 +418,68 @@ function HomeView.build(shell, content_w, content_h)
                     text = "— " .. quote.author .. "  (tap for next)",
                     face = Theme:small(10),
                     fgcolor = Theme.ink_secondary,
-                    max_width = inner_w - Theme:s(24),
+                    max_width = target_w - Theme:s(24),
                 },
             },
         }
-        table.insert(sections, quote_card)
+        return quote_card
+    end
+
+    local has_right_pane = is_landscape and (show_stats or (show_strip and #strip_books > 0))
+    if has_right_pane then
+        local col_gap = Theme:s(12)
+        local left_w = math.floor((inner_w - col_gap) * 0.53)
+        local right_w = inner_w - col_gap - left_w
+
+        local left_col = VerticalGroup:new{ align = "left", build_hero_card(left_w) }
+        if show_quote then
+            table.insert(left_col, VerticalSpan:new{ width = gap_v })
+            table.insert(left_col, build_quote_card(left_w))
+        end
+
+        local right_col = VerticalGroup:new{ align = "left" }
+        if show_stats then
+            table.insert(right_col, build_stats_card(right_w))
+        end
+        if show_strip and #strip_books > 0 then
+            if show_stats then
+                table.insert(right_col, VerticalSpan:new{ width = gap_v })
+            end
+            local slots = (right_w >= Theme:s(330)) and 3 or 2
+            table.insert(right_col, build_strip_block(right_w, slots))
+        end
+
+        table.insert(sections, HorizontalGroup:new{
+            align = "top",
+            left_col,
+            HorizontalSpan:new{ width = col_gap },
+            right_col,
+        })
+    else
+        table.insert(sections, build_hero_card(inner_w))
+        if show_stats then
+            table.insert(sections, VerticalSpan:new{ width = gap_v })
+            table.insert(sections, build_stats_card(inner_w))
+        end
+        if show_strip and #strip_books > 0 and content_h >= Theme:s(480) then
+            table.insert(sections, VerticalSpan:new{ width = gap_v })
+            table.insert(sections, build_strip_block(inner_w, 3))
+        end
+        if show_quote then
+            table.insert(sections, VerticalSpan:new{ width = gap_v })
+            table.insert(sections, build_quote_card(inner_w))
+        end
     end
 
     local fg_content = FrameContainer:new{
         bordersize = 0,
-        padding_top = Theme:s(10),
+        padding_top = is_landscape and Theme:s(8) or Theme:s(10),
         padding_left = pad_x,
         padding_right = pad_x,
-        padding_bottom = Theme:s(8),
+        padding_bottom = is_landscape and Theme:s(6) or Theme:s(8),
         background = (not settings.wallpaper or settings.wallpaper == "none") and Theme.paper or nil,
         CenterContainer:new{
-            dimen = Geom:new{ w = inner_w, h = content_h - Theme:s(18) },
+            dimen = Geom:new{ w = inner_w, h = content_h - Theme:s(is_landscape and 14 or 18) },
             sections,
         },
     }

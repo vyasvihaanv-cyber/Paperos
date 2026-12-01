@@ -581,13 +581,14 @@ function Components.BottomTabBar(opts)
         { id = "settings", label = "Settings" },
     }
     local count = #tabs
-    local tab_w = math.floor(w / count)
+    local bar_w = math.min(w, Theme:s(680))
+    local tab_w = math.floor(bar_w / count)
     local font_sz = (count >= 6) and 11 or ((count == 5) and 12 or 13)
     local pad_h = (count >= 6) and 8 or ((count == 5) and 10 or 14)
 
     local row = HorizontalGroup:new{ align = "center" }
     for idx, tab in ipairs(tabs) do
-        local this_w = (idx == count) and (w - tab_w * (count - 1)) or tab_w
+        local this_w = (idx == count) and (bar_w - tab_w * (count - 1)) or tab_w
         local is_active = (tab.id == active_tab)
         local pill = FrameContainer:new{
             radius = Theme:s(14),
@@ -617,6 +618,13 @@ function Components.BottomTabBar(opts)
         })
     end
 
+    local bar_inner = (bar_w < w)
+        and CenterContainer:new{
+            dimen = Geom:new{ w = w, h = h - Theme:s(2) },
+            row,
+        }
+        or row
+
     return VerticalGroup:new{
         LineWidget:new{
             dimen = Geom:new{ w = w, h = Theme:s(1) },
@@ -626,7 +634,7 @@ function Components.BottomTabBar(opts)
             bordersize = 0,
             padding = 0,
             background = Theme.paper,
-            row,
+            bar_inner,
         },
     }
 end

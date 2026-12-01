@@ -897,20 +897,22 @@
         const count = ids.length;
         const textCls = count >= 6 ? "text-[11px] px-2" : (count === 5 ? "text-xs px-2.5" : "text-xs px-3.5");
         return `
-          <div class="shrink-0 grid border-t px-1.5 py-1.5" style="grid-template-columns:repeat(${count}, minmax(0, 1fr)); border-color:${p.borderLight}; background:${p.paper};">
-            ${ids.map((id) => {
-              const def = getAction(id);
-              const label = def ? def.label : id;
-              const active = state.activeTab === id;
-              return `
-                <button data-nav-action="${id}" data-from-nav="1" class="flex items-center justify-center py-1 min-w-0">
-                  <span class="${textCls} py-1 rounded-full font-semibold truncate"
-                        style="background:${active ? p.ink : 'transparent'}; color:${active ? p.paper : p.secondary};">
-                    ${label}
-                  </span>
-                </button>
-              `;
-            }).join("")}
+          <div class="shrink-0 border-t px-1.5 py-1.5 flex justify-center" style="border-color:${p.borderLight}; background:${p.paper};">
+            <div class="w-full grid ${state.landscape ? 'max-w-lg' : ''}" style="grid-template-columns:repeat(${count}, minmax(0, 1fr));">
+              ${ids.map((id) => {
+                const def = getAction(id);
+                const label = def ? def.label : id;
+                const active = state.activeTab === id;
+                return `
+                  <button data-nav-action="${id}" data-from-nav="1" class="flex items-center justify-center py-1 min-w-0">
+                    <span class="${textCls} py-1 rounded-full font-semibold truncate"
+                          style="background:${active ? p.ink : 'transparent'}; color:${active ? p.paper : p.secondary};">
+                      ${label}
+                    </span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
           </div>
         `;
       }
@@ -922,14 +924,14 @@
         const showDateTime = state.settings.showDateTime;
         const showGoal = state.settings.showGoal && preset !== "editorial";
         const showStats = state.settings.showStats && (preset === "balanced" || preset === "focus");
-        const showStrip = state.settings.showStrip && (preset === "balanced" || preset === "editorial") && !state.landscape;
+        const showStrip = state.settings.showStrip && (preset === "balanced" || preset === "editorial");
         const showQuote = state.settings.showQuote && (preset === "balanced" || preset === "editorial");
 
         let stripBooks = getFilteredLibraryItems(state.settings.stripSource, true);
         if (state.settings.stripSource === "recent") {
           stripBooks = stripBooks.filter(b => b.id !== hero.id);
         }
-        stripBooks = stripBooks.slice(0, 3);
+        stripBooks = stripBooks.slice(0, state.landscape ? 2 : 3);
 
         const goalPct = Math.min(100, Math.round((state.stats.todayMins / state.settings.dailyGoalMins) * 100));
         const finishedCount = state.books.filter(b => bookPct(b) >= 100 || b.status === "finished").length;
@@ -938,121 +940,151 @@
         const dayLabels = ["M", "T", "W", "T", "F", "S", "S"];
         const dateLabel = new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
-        return `
-          <div class="relative flex-1 overflow-hidden px-4 py-2.5 flex flex-col justify-between gap-2">
-            ${renderWallpaperBg(p)}
-
-            ${(showDateTime || showGoal) ? `
-              <div class="relative z-10 rounded-xl border px-3 py-2 shrink-0" style="border-color:${p.borderLight}; background:${p.paper};">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-sm font-bold truncate" style="color:${p.ink};">${showDateTime ? `Good Afternoon · ${dateLabel}` : "Good Afternoon"}</span>
-                  <span class="text-xs font-mono shrink-0" style="color:${p.secondary};">${state.settings.incognitoMode ? "Incognito" : (showGoal ? `${state.stats.todayMins} / ${state.settings.dailyGoalMins} min` : new Date().toTimeString().slice(0, 5))}</span>
-                </div>
-                ${showGoal ? `
-                  <div class="mt-1.5 h-1.5 w-full rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
-                    <div class="h-full" style="width:${goalPct}%; background:${p.ink};"></div>
-                  </div>
-                ` : ""}
+        const greetingHtml = (showDateTime || showGoal) ? `
+          <div class="relative z-10 rounded-xl border px-3 ${state.landscape ? 'py-1.5' : 'py-2'} shrink-0" style="border-color:${p.borderLight}; background:${p.paper};">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-bold truncate" style="color:${p.ink};">${showDateTime ? `Good Afternoon · ${dateLabel}` : "Good Afternoon"}</span>
+              <span class="text-xs font-mono shrink-0" style="color:${p.secondary};">${state.settings.incognitoMode ? "Incognito" : (showGoal ? `${state.stats.todayMins} / ${state.settings.dailyGoalMins} min` : new Date().toTimeString().slice(0, 5))}</span>
+            </div>
+            ${showGoal ? `
+              <div class="mt-1.5 h-1.5 w-full rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
+                <div class="h-full" style="width:${goalPct}%; background:${p.ink};"></div>
               </div>
             ` : ""}
+          </div>
+        ` : "";
 
-            <div class="relative z-10 rounded-xl border-2 p-2.5 flex gap-3 items-stretch shrink-0" style="border-color:${p.borderStrong}; background:${p.paper};">
-              <div class="w-20 h-28 shrink-0 cursor-pointer" data-open-book="${hero.id}" data-book-hold="${hero.id}">
-                ${renderCover(hero, p, true)}
+        const heroHtml = `
+          <div class="relative z-10 rounded-xl border-2 p-2.5 flex gap-3 items-stretch shrink-0" style="border-color:${p.borderStrong}; background:${p.paper};">
+            <div class="${state.landscape ? 'w-[72px] h-[102px]' : 'w-20 h-28'} shrink-0 cursor-pointer" data-open-book="${hero.id}" data-book-hold="${hero.id}">
+              ${renderCover(hero, p, true)}
+            </div>
+            <div class="flex-1 min-w-0 flex flex-col justify-between py-0.5">
+              <div>
+                <div class="text-[11px] font-mono uppercase tracking-wider" style="color:${p.muted};">Continue Reading · Hold for options</div>
+                <div class="eink-font-serif text-base font-bold truncate" style="color:${p.ink};">${hero.title}</div>
+                <div class="text-xs truncate" style="color:${p.secondary};">${hero.author}</div>
               </div>
-              <div class="flex-1 min-w-0 flex flex-col justify-between py-0.5">
-                <div>
-                  <div class="text-[11px] font-mono uppercase tracking-wider" style="color:${p.muted};">Continue Reading · Hold for options</div>
-                  <div class="eink-font-serif text-base font-bold truncate" style="color:${p.ink};">${hero.title}</div>
-                  <div class="text-xs truncate" style="color:${p.secondary};">${hero.author}</div>
+              <div class="space-y-1.5">
+                <div class="h-1.5 w-full rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
+                  <div class="h-full" style="width:${bookPct(hero)}%; background:${p.ink};"></div>
                 </div>
-                <div class="space-y-1.5">
-                  <div class="h-1.5 w-full rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
-                    <div class="h-full" style="width:${bookPct(hero)}%; background:${p.ink};"></div>
-                  </div>
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-mono" style="color:${p.secondary};">p. ${hero.currentPage}/${hero.pages} · ${bookPct(hero)}%</span>
-                    <button data-open-book="${hero.id}"
-                            class="px-3 py-1 rounded-full text-xs font-semibold shrink-0"
-                            style="background:${p.ink}; color:${p.paper};">
-                      Resume →
-                    </button>
-                  </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-mono" style="color:${p.secondary};">p. ${hero.currentPage}/${hero.pages} · ${bookPct(hero)}%</span>
+                  <button data-open-book="${hero.id}"
+                          class="px-3 py-1 rounded-full text-xs font-semibold shrink-0"
+                          style="background:${p.ink}; color:${p.paper};">
+                    Resume →
+                  </button>
                 </div>
               </div>
             </div>
+          </div>
+        `;
 
-            ${showStats ? `
-              <div class="relative z-10 rounded-xl border px-3 py-2 flex items-center justify-between gap-3 shrink-0" style="border-color:${p.borderLight}; background:${p.paper};">
-                <div class="grid grid-cols-3 gap-4">
-                  <div>
-                    <div class="text-sm font-bold font-mono" style="color:${p.ink};">${state.stats.streakDays}d</div>
-                    <div class="text-[11px]" style="color:${p.secondary};">Streak</div>
-                  </div>
-                  <div>
-                    <div class="text-sm font-bold font-mono" style="color:${p.ink};">${state.stats.todayMins}m</div>
-                    <div class="text-[11px]" style="color:${p.secondary};">Today</div>
-                  </div>
-                  <div>
-                    <div class="text-sm font-bold font-mono" style="color:${p.ink};">${finishedCount}</div>
-                    <div class="text-[11px]" style="color:${p.secondary};">Finished</div>
-                  </div>
-                </div>
-                <div class="flex items-end gap-1.5 h-8">
-                  ${state.stats.weekMins.map((m, idx) => {
-                    const hPx = Math.max(4, Math.round((m / peak) * 18));
-                    const isToday = idx === 6;
-                    return `
-                      <div class="flex flex-col items-center gap-0.5">
-                        <div class="w-2.5 rounded-t-sm" style="height:${hPx}px; background:${isToday ? p.ink : p.muted};"></div>
-                        <span style="font-size:9px; color:${isToday ? p.ink : p.muted};">${dayLabels[idx]}</span>
-                      </div>
-                    `;
-                  }).join("")}
-                </div>
+        const statsHtml = showStats ? `
+          <div class="relative z-10 rounded-xl border px-3 py-2 flex items-center justify-between gap-3 shrink-0" style="border-color:${p.borderLight}; background:${p.paper};">
+            <div class="grid grid-cols-3 gap-3">
+              <div>
+                <div class="text-sm font-bold font-mono" style="color:${p.ink};">${state.stats.streakDays}d</div>
+                <div class="text-[11px]" style="color:${p.secondary};">Streak</div>
               </div>
-            ` : ""}
-
-            ${showStrip ? `
-              <div class="relative z-10 flex-1 min-h-0 flex flex-col justify-center">
-                <div class="flex items-center justify-between mb-1">
-                  <span class="text-[11px] font-mono uppercase tracking-wider" style="color:${p.secondary};">Book Strip</span>
-                  <button data-action="cycle-strip-source" class="px-2 py-0.5 rounded-full border text-[10px] font-medium"
-                          style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">
-                    Source: ${STRIP_SOURCE_LABELS[state.settings.stripSource]} ›
-                  </button>
-                </div>
-                <div class="grid grid-cols-3 gap-2">
-                  ${stripBooks.length === 0 ? `
-                    <div class="col-span-3 rounded-xl border p-3 text-center text-xs" style="border-color:${p.borderLight}; background:${p.paper}; color:${p.secondary};">
-                      No books in ${STRIP_SOURCE_LABELS[state.settings.stripSource]} yet
-                    </div>
-                  ` : stripBooks.map((b) => `
-                    <button data-open-book="${b.id}" data-book-hold="${b.id}" class="text-left rounded-xl border p-1.5 flex flex-col gap-1 hover:opacity-85" style="border-color:${p.borderLight}; background:${p.paper};">
-                      <div class="h-20 w-full">${renderCover(b, p, true)}</div>
-                      <div class="text-[11px] font-semibold truncate w-full" style="color:${p.ink};">${b.title}</div>
-                    </button>
-                  `).join("")}
-                </div>
+              <div>
+                <div class="text-sm font-bold font-mono" style="color:${p.ink};">${state.stats.todayMins}m</div>
+                <div class="text-[11px]" style="color:${p.secondary};">Today</div>
               </div>
-            ` : ""}
+              <div>
+                <div class="text-sm font-bold font-mono" style="color:${p.ink};">${finishedCount}</div>
+                <div class="text-[11px]" style="color:${p.secondary};">Finished</div>
+              </div>
+            </div>
+            <div class="flex items-end gap-1 h-8">
+              ${state.stats.weekMins.map((m, idx) => {
+                const hPx = Math.max(4, Math.round((m / peak) * 18));
+                const isToday = idx === 6;
+                return `
+                  <div class="flex flex-col items-center gap-0.5">
+                    <div class="w-2 rounded-t-sm" style="height:${hPx}px; background:${isToday ? p.ink : p.muted};"></div>
+                    <span style="font-size:9px; color:${isToday ? p.ink : p.muted};">${dayLabels[idx]}</span>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        ` : "";
 
-            ${showQuote ? `
-              <button data-action="next-quote" class="relative z-10 w-full text-left rounded-xl border px-3 py-2 shrink-0" style="border-color:${p.borderLight}; background:${p.subtle};">
-                <div class="eink-font-serif text-xs italic truncate" style="color:${p.ink};">"${quote.text}"</div>
-                <div class="text-[11px] mt-0.5" style="color:${p.secondary};">— ${quote.author} · tap for next</div>
+        const stripHtml = showStrip ? `
+          <div class="relative z-10 flex-1 min-h-0 flex flex-col justify-center">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-[11px] font-mono uppercase tracking-wider" style="color:${p.secondary};">Book Strip</span>
+              <button data-action="cycle-strip-source" class="px-2 py-0.5 rounded-full border text-[10px] font-medium"
+                      style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">
+                Source: ${STRIP_SOURCE_LABELS[state.settings.stripSource]} ›
               </button>
-            ` : ""}
+            </div>
+            <div class="grid ${state.landscape ? 'grid-cols-2' : 'grid-cols-3'} gap-2">
+              ${stripBooks.length === 0 ? `
+                <div class="${state.landscape ? 'col-span-2' : 'col-span-3'} rounded-xl border p-3 text-center text-xs" style="border-color:${p.borderLight}; background:${p.paper}; color:${p.secondary};">
+                  No books in ${STRIP_SOURCE_LABELS[state.settings.stripSource]} yet
+                </div>
+              ` : stripBooks.map((b) => `
+                <button data-open-book="${b.id}" data-book-hold="${b.id}" class="text-left rounded-xl border p-1.5 flex flex-col items-center gap-1 hover:opacity-85" style="border-color:${p.borderLight}; background:${p.paper};">
+                  <div class="h-16 aspect-[2/3]">${renderCover(b, p, true)}</div>
+                  <div class="text-[11px] font-semibold truncate w-full text-center" style="color:${p.ink};">${b.title}</div>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        ` : "";
+
+        const quoteHtml = showQuote ? `
+          <button data-action="next-quote" class="relative z-10 w-full text-left rounded-xl border px-3 py-2 shrink-0" style="border-color:${p.borderLight}; background:${p.subtle};">
+            <div class="eink-font-serif text-xs italic truncate" style="color:${p.ink};">"${quote.text}"</div>
+            <div class="text-[11px] mt-0.5" style="color:${p.secondary};">— ${quote.author} · tap for next</div>
+          </button>
+        ` : "";
+
+        if (state.landscape && (showStats || showStrip)) {
+          return `
+            <div class="relative flex-1 overflow-hidden px-4 py-2 flex flex-col justify-between gap-2">
+              ${renderWallpaperBg(p)}
+              ${greetingHtml}
+              <div class="relative z-10 flex-1 min-h-0 grid grid-cols-12 gap-3 items-start">
+                <div class="col-span-7 flex flex-col gap-2 min-w-0">
+                  ${heroHtml}
+                  ${quoteHtml}
+                </div>
+                <div class="col-span-5 flex flex-col gap-2 min-w-0">
+                  ${statsHtml}
+                  ${stripHtml}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="relative flex-1 overflow-hidden px-4 py-2.5 flex flex-col justify-between gap-2">
+            ${renderWallpaperBg(p)}
+            ${greetingHtml}
+            ${heroHtml}
+            ${statsHtml}
+            ${stripHtml}
+            ${quoteHtml}
           </div>
         `;
       }
 
-      function renderLibrary(p) {
+      function getLibraryGridDims() {
         const effectiveGrid = state.settings.lockdownMode ? "2x2" : state.settings.gridPreset;
-        const gridDims = effectiveGrid === "2x2" ? { cols: 2, rows: 2, per: 4 }
-          : (effectiveGrid === "3x3" ? { cols: 3, rows: 3, per: 9 } : { cols: 3, rows: 2, per: 6 });
+        if (effectiveGrid === "2x2") return { cols: 2, rows: 2, per: 4 };
+        if (effectiveGrid === "3x3") return state.landscape ? { cols: 5, rows: 2, per: 10 } : { cols: 3, rows: 3, per: 9 };
+        return state.landscape ? { cols: 4, rows: 2, per: 8 } : { cols: 3, rows: 2, per: 6 };
+      }
 
-        const perPage = state.library.viewMode === "grid" ? gridDims.per : (state.settings.lockdownMode ? 3 : 6);
+      function renderLibrary(p) {
+        const gridDims = getLibraryGridDims();
+        const perPage = state.library.viewMode === "grid" ? gridDims.per : (state.settings.lockdownMode ? 3 : (state.landscape ? 5 : 6));
         const items = getFilteredLibraryItems();
         const totalPages = Math.max(1, Math.ceil(items.length / perPage));
         state.library.page = Math.max(1, Math.min(totalPages, state.library.page));
@@ -1127,11 +1159,11 @@
                   <button data-filter="all" class="px-3 py-1 rounded-full text-xs border" style="border-color:${p.ink}; color:${p.ink};">Show All</button>
                 </div>
               ` : state.library.viewMode === "grid" ? `
-                <div class="grid gap-2 flex-1 min-h-0" style="grid-template-columns:repeat(${gridDims.cols}, minmax(0, 1fr)); grid-template-rows:repeat(${gridDims.rows}, minmax(0, 1fr));">
+                <div class="grid gap-2.5 flex-1 min-h-0" style="grid-template-columns:repeat(${gridDims.cols}, minmax(0, 1fr)); grid-template-rows:repeat(${gridDims.rows}, minmax(0, 1fr));">
                   ${slice.map((item) => `
                     <button ${item.isFolder ? `data-open-folder="${item.id}"` : `data-open-book="${item.id}" data-book-hold="${item.id}"`}
-                            class="text-left flex flex-col gap-0.5 min-h-0">
-                      <div class="flex-1 min-h-0 w-full">${renderCover(item, p, gridDims.rows >= 3)}</div>
+                            class="${state.landscape ? 'text-center items-center' : 'text-left'} flex flex-col gap-0.5 min-h-0">
+                      <div class="flex-1 min-h-0 ${state.landscape ? 'h-full aspect-[2/3] max-w-full mx-auto' : 'w-full'}">${renderCover(item, p, gridDims.rows >= 3)}</div>
                       <div class="text-[11px] font-semibold truncate w-full shrink-0" style="color:${p.ink};">${item.title}</div>
                       <div class="text-[10px] truncate w-full shrink-0" style="color:${p.secondary};">${item.isFolder ? "Folder" : item.author}</div>
                     </button>
@@ -1307,7 +1339,7 @@
         const w = state.landscape ? dev.h : dev.w;
         const h = state.landscape ? dev.w : dev.h;
         const props = [
-          { label: "OS Shell", value: "AeraOS v1.2.3" },
+          { label: "OS Shell", value: "AeraOS v1.2.4" },
           { label: "Device Model", value: dev.model },
           { label: "Platform", value: dev.platform },
           { label: "Memory (Lua)", value: "1.4 MB active (200MB budget)" },
@@ -1323,7 +1355,7 @@
           { label: "Library Books", value: `${state.books.length} books indexed` },
           { label: "Sleep Wallpaper", value: SLEEP_WALLPAPER_LABELS[state.settings.sleepWallpaper] }
         ];
-        const perPage = state.landscape ? 6 : 9;
+        const perPage = state.landscape ? 10 : 9;
         const totalPages = Math.max(1, Math.ceil(props.length / perPage));
         state.subviewPage = Math.max(1, Math.min(totalPages, state.subviewPage));
         const slice = props.slice((state.subviewPage - 1) * perPage, state.subviewPage * perPage);
@@ -1332,14 +1364,25 @@
           <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
             <div class="space-y-2.5">
               ${subviewToolbarHtml(p, "Live hardware, battery drain & OS telemetry", `<button data-action="force-deghost" class="px-2.5 py-0.5 rounded-full border text-xs" style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">Refresh</button>`)}
-              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
-                ${slice.map(row => `
-                  <div class="px-3 py-2 flex items-center justify-between gap-2" style="border-color:${p.borderLight};">
-                    <span class="text-xs" style="color:${p.secondary};">${row.label}</span>
-                    <span class="text-xs font-bold font-mono truncate" style="color:${p.ink};">${row.value}</span>
-                  </div>
-                `).join("")}
-              </div>
+              ${state.landscape ? `
+                <div class="grid grid-cols-2 gap-2">
+                  ${slice.map(row => `
+                    <div class="rounded-xl border px-3 py-1.5 flex items-center justify-between gap-2" style="border-color:${p.borderLight}; background:${p.paper};">
+                      <span class="text-xs shrink-0" style="color:${p.secondary};">${row.label}</span>
+                      <span class="text-xs font-bold font-mono truncate" style="color:${p.ink};">${row.value}</span>
+                    </div>
+                  `).join("")}
+                </div>
+              ` : `
+                <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                  ${slice.map(row => `
+                    <div class="px-3 py-2 flex items-center justify-between gap-2" style="border-color:${p.borderLight};">
+                      <span class="text-xs" style="color:${p.secondary};">${row.label}</span>
+                      <span class="text-xs font-bold font-mono truncate" style="color:${p.ink};">${row.value}</span>
+                    </div>
+                  `).join("")}
+                </div>
+              `}
             </div>
             <div class="space-y-2">
               ${pagerHtml(p, state.subviewPage, totalPages)}
@@ -1648,16 +1691,26 @@
           settingsRowHtml(p, 'data-action="open-subview:koreader"', "KOReader Built-in Options", "History, Collections, OPDS, Calibre, Stats & Menu", "14 tools ›", false)
         ];
 
-        const perPage = state.landscape ? 5 : 8;
+        const perPage = state.landscape ? 8 : 8;
         const totalPages = Math.max(1, Math.ceil(hubRows.length / perPage));
         state.settingsHubPage = Math.max(1, Math.min(totalPages, state.settingsHubPage));
         const slice = hubRows.slice((state.settingsHubPage - 1) * perPage, state.settingsHubPage * perPage);
 
         return `
           <div class="flex-1 overflow-hidden px-4 py-2.5 flex flex-col justify-between">
-            <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
-              ${slice.join("")}
-            </div>
+            ${state.landscape ? `
+              <div class="grid grid-cols-2 gap-2">
+                ${slice.map(row => `
+                  <div class="rounded-xl border overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                    ${row}
+                  </div>
+                `).join("")}
+              </div>
+            ` : `
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${slice.join("")}
+              </div>
+            `}
 
             <div class="space-y-1.5 pt-1">
               <div class="flex items-center justify-between">
@@ -1733,14 +1786,14 @@
 
             ${state.readerOverlayOpen ? `
               <div data-action="close-reader-hud" class="absolute inset-0 flex flex-col justify-between p-3 z-20" style="background:rgba(0,0,0,0.08);">
-                <div class="rounded-xl border-2 p-2.5 flex items-center justify-between gap-2 shadow-md"
+                <div class="${state.landscape ? 'w-full max-w-xl mx-auto ' : ''}rounded-xl border-2 p-2.5 flex items-center justify-between gap-2 shadow-md"
                      style="border-color:${p.ink}; background:${p.paper};">
                   <button data-action="exit-reader" class="px-2.5 py-1 rounded-full text-xs font-semibold" style="background:${p.ink}; color:${p.paper};">← Back</button>
                   <span class="text-xs font-bold truncate flex-1 text-center" style="color:${p.ink};">${book.title}</span>
                   <button data-action="classic-menu" class="px-2.5 py-1 rounded-full text-xs border font-medium" style="border-color:${p.ink}; background:${p.subtle}; color:${p.ink};">Classic Menu</button>
                 </div>
 
-                <div class="rounded-xl border-2 p-3 space-y-2.5 shadow-md"
+                <div class="${state.landscape ? 'w-full max-w-xl mx-auto ' : ''}rounded-xl border-2 p-3 space-y-2.5 shadow-md"
                      style="border-color:${p.ink}; background:${p.paper};">
                   <div class="flex items-center gap-1 pb-1 border-b" style="border-color:${p.borderLight};">
                     ${[
@@ -1894,7 +1947,7 @@
         const tileHtml = (def) => {
           const st = getTileState(def.id);
           return `
-            <button data-qc="${def.id}" class="rounded-xl border py-2 px-1 flex flex-col items-center justify-center text-center min-w-0"
+            <button data-qc="${def.id}" class="rounded-xl border ${state.landscape ? 'py-1.5' : 'py-2'} px-1 flex flex-col items-center justify-center text-center min-w-0"
                     style="border-color:${p.ink}; background:${st.active ? p.ink : p.paper}; color:${st.active ? p.paper : p.ink};">
               <span class="text-xs font-bold truncate w-full px-1">${def.qcLabel || def.label}</span>
               <span class="text-xs opacity-80 truncate w-full px-1">${st.sub}</span>
@@ -1912,7 +1965,27 @@
         const showBrightness = state.settings.qcShowBrightness;
         const showWarmth = state.settings.qcShowWarmth && state.hardware.supportsWarmth;
         const showPresets = state.settings.qcShowPresets;
-        const nothingVisible = visibleTiles.length === 0 && !showBrightness && !showWarmth && !showPresets;
+        const hasRightPane = showBrightness || showWarmth || showPresets;
+        const nothingVisible = visibleTiles.length === 0 && !hasRightPane;
+
+        const slidersHtml = (showBrightness || showWarmth) ? `
+          <div class="space-y-2.5">
+            ${showBrightness ? renderStepSlider("brightness", "Frontlight Brightness", state.hardware.frontlightOn ? state.hardware.brightness : 0, `${state.hardware.frontlightOn ? state.hardware.brightness : 0}%`, p) : ""}
+            ${showWarmth ? renderStepSlider("warmth", "Color Warmth", state.hardware.warmth, `${state.hardware.warmth}%`, p) : ""}
+          </div>
+        ` : "";
+
+        const presetsHtml = showPresets ? `
+          <div class="flex items-center justify-between gap-1.5 ${state.landscape ? 'pt-0.5 flex-wrap' : 'pt-1'}">
+            <span class="text-xs" style="color:${p.secondary};">Presets:</span>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${presets.map(pr => `
+                <button data-preset="${pr.id}" class="px-2.5 py-1 rounded-full border text-xs font-medium"
+                        style="border-color:${p.ink}; color:${p.ink}; background:${p.paper};">${pr.label}</button>
+              `).join("")}
+            </div>
+          </div>
+        ` : "";
 
         return `
           <div data-action="close-controls-backdrop" class="absolute inset-0 z-20 flex flex-col items-center" style="background:transparent;">
@@ -1930,30 +2003,38 @@
                 </div>
               </div>
 
-              ${visibleTiles.length > 0 ? `
-                <div class="grid grid-cols-3 gap-2">
-                  ${visibleTiles.map(tileHtml).join("")}
-                </div>
-              ` : ""}
-
-              ${(showBrightness || showWarmth) ? `
-                <div class="space-y-2.5">
-                  ${showBrightness ? renderStepSlider("brightness", "Frontlight Brightness", state.hardware.frontlightOn ? state.hardware.brightness : 0, `${state.hardware.frontlightOn ? state.hardware.brightness : 0}%`, p) : ""}
-                  ${showWarmth ? renderStepSlider("warmth", "Color Warmth", state.hardware.warmth, `${state.hardware.warmth}%`, p) : ""}
-                </div>
-              ` : ""}
-
-              ${showPresets ? `
-                <div class="flex items-center justify-between gap-1.5 pt-1">
-                  <span class="text-xs" style="color:${p.secondary};">Presets:</span>
-                  <div class="flex items-center gap-1.5">
-                    ${presets.map(pr => `
-                      <button data-preset="${pr.id}" class="px-2.5 py-1 rounded-full border text-xs font-medium"
-                              style="border-color:${p.ink}; color:${p.ink}; background:${p.paper};">${pr.label}</button>
-                    `).join("")}
+              ${state.landscape && !nothingVisible ? `
+                ${hasRightPane && visibleTiles.length > 0 ? `
+                  <div class="grid grid-cols-12 gap-3 items-start">
+                    <div class="col-span-7 grid grid-cols-3 gap-2">
+                      ${visibleTiles.map(tileHtml).join("")}
+                    </div>
+                    <div class="col-span-5 space-y-2.5">
+                      ${slidersHtml}
+                      ${presetsHtml}
+                    </div>
                   </div>
-                </div>
-              ` : ""}
+                ` : `
+                  ${visibleTiles.length > 0 ? `
+                    <div class="grid grid-cols-4 gap-2">
+                      ${visibleTiles.map(tileHtml).join("")}
+                    </div>
+                  ` : `
+                    <div class="space-y-2.5">
+                      ${slidersHtml}
+                      ${presetsHtml}
+                    </div>
+                  `}
+                `}
+              ` : `
+                ${visibleTiles.length > 0 ? `
+                  <div class="grid grid-cols-3 gap-2">
+                    ${visibleTiles.map(tileHtml).join("")}
+                  </div>
+                ` : ""}
+                ${slidersHtml}
+                ${presetsHtml}
+              `}
 
               ${nothingVisible ? `
                 <div class="py-4 text-center text-xs" style="color:${p.secondary};">
@@ -2023,12 +2104,12 @@
         const q = state.searchDraft || "";
         return `
           <div data-action="close-search-backdrop" class="absolute inset-0 z-30 flex flex-col justify-end" style="background:transparent;">
-            <div data-stop-click="1" class="w-full border-t-2 p-3 space-y-2" style="border-color:${p.ink}; background:${p.paper};">
+            <div data-stop-click="1" class="w-full ${state.landscape ? 'max-w-xl mx-auto rounded-t-xl border-x border-t-2 p-2.5 space-y-1.5' : 'border-t-2 p-3 space-y-2'}" style="border-color:${p.ink}; background:${p.paper};">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-bold" style="color:${p.ink};">Search Library</span>
                 <button data-action="close-search" class="px-2.5 py-0.5 rounded-full border text-xs" style="border-color:${p.ink}; color:${p.ink};">Cancel</button>
               </div>
-              <div class="rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2" style="border-color:${p.ink}; background:${p.subtle};">
+              <div class="rounded-lg border px-2.5 ${state.landscape ? 'py-1' : 'py-1.5'} flex items-center justify-between gap-2" style="border-color:${p.ink}; background:${p.subtle};">
                 <span class="text-xs font-mono truncate" style="color:${q ? p.ink : p.muted};">${q ? `${q}_` : "Type title or author..."}</span>
                 <button data-kb-key="clear" class="px-2 py-0.5 rounded-full border text-[10px] shrink-0" style="border-color:${p.ink}; background:${p.paper}; color:${p.ink};">Clear</button>
               </div>
@@ -2036,15 +2117,15 @@
                 ${rows.map(r => `
                   <div class="grid gap-1" style="grid-template-columns:repeat(${r.length}, minmax(0, 1fr));">
                     ${r.map(k => `
-                      <button data-kb-key="${k}" class="py-1.5 rounded border text-xs font-bold"
+                      <button data-kb-key="${k}" class="${state.landscape ? 'py-1' : 'py-1.5'} rounded border text-xs font-bold"
                               style="border-color:${p.ink}; background:${k === "←" ? p.subtle : p.paper}; color:${p.ink};">${k}</button>
                     `).join("")}
                   </div>
                 `).join("")}
                 <div class="grid grid-cols-3 gap-1.5 pt-0.5">
-                  <button data-kb-key="space" class="col-span-2 py-1.5 rounded border text-xs font-medium"
+                  <button data-kb-key="space" class="col-span-2 ${state.landscape ? 'py-1' : 'py-1.5'} rounded border text-xs font-medium"
                           style="border-color:${p.ink}; background:${p.subtle}; color:${p.ink};">Space</button>
-                  <button data-action="submit-search" class="py-1.5 rounded border text-xs font-bold"
+                  <button data-action="submit-search" class="${state.landscape ? 'py-1' : 'py-1.5'} rounded border text-xs font-bold"
                           style="border-color:${p.ink}; background:${p.ink}; color:${p.paper};">Search</button>
                 </div>
               </div>
@@ -2129,10 +2210,9 @@
       function turnReaderPage(delta) {
         if (state.readingBookId === null) {
           if (state.activeTab === "library") {
-            const effectiveGrid = state.settings.lockdownMode ? "2x2" : state.settings.gridPreset;
             const per = state.library.viewMode === "grid"
-              ? (effectiveGrid === "2x2" ? 4 : (effectiveGrid === "3x3" ? 9 : 6))
-              : (state.settings.lockdownMode ? 3 : 6);
+              ? getLibraryGridDims().per
+              : (state.settings.lockdownMode ? 3 : (state.landscape ? 5 : 6));
             const items = getFilteredLibraryItems();
             const totalPages = Math.max(1, Math.ceil(items.length / per));
             const next = Math.max(1, Math.min(totalPages, state.library.page + delta));

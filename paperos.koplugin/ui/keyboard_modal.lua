@@ -48,7 +48,9 @@ function KeyboardModal:buildUI()
     local sw, sh = Theme:screenSize()
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
 
-    local inner_w = sw - Theme:s(24)
+    local is_landscape = (sw > sh)
+    local panel_w = is_landscape and math.min(sw, Theme:s(620)) or sw
+    local inner_w = panel_w - Theme:s(24)
 
     -- Top Header: Title + Close
     local header = HorizontalGroup:new{
@@ -116,7 +118,7 @@ function KeyboardModal:buildUI()
 
     local kb_rows = VerticalGroup:new{ align = "center" }
     local gap = Theme:s(4)
-    local key_h = Theme:s(34)
+    local key_h = Theme:s(is_landscape and 28 or 34)
     for _, row in ipairs(KEY_ROWS) do
         local n = #row
         local key_w = math.floor((inner_w - gap * (n - 1)) / n)
@@ -225,14 +227,15 @@ function KeyboardModal:buildUI()
     }
 
     self.panel = FrameContainer:new{
-        radius = 0,
-        bordersize = 0,
+        radius = is_landscape and Theme:s(10) or 0,
+        bordersize = is_landscape and Theme:s(1) or 0,
+        color = Theme.ink,
         padding = 0,
         background = Theme.paper,
         VerticalGroup:new{
             align = "left",
             LineWidget:new{
-                dimen = Geom:new{ w = sw, h = Theme:s(2) },
+                dimen = Geom:new{ w = panel_w, h = Theme:s(2) },
                 background = Theme.ink,
             },
             FrameContainer:new{

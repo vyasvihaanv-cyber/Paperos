@@ -104,10 +104,25 @@ function QuickControls:buildUI()
         },
     }
 
-    -- Dynamic 3-column toggle/action tile grid
-    local tile_gap = Theme:s(10)
-    local tile_w = math.floor((inner_w - tile_gap * 2) / 3)
-    local tile_h = Theme:s(54)
+    local is_landscape = (sw > sh)
+    local show_brightness = (settings.qc_show_brightness ~= false) and fl.supported
+    local show_warmth = (settings.qc_show_warmth ~= false) and supports_warmth
+    local show_presets = (settings.qc_show_presets ~= false) and fl.supported
+    local has_right_pane = (show_brightness or show_warmth or show_presets)
+
+    local tile_ids = settings.qc_tiles or { "wifi", "night", "frontlight", "rotation", "zenlock", "deghost" }
+    local tile_gap = Theme:s(is_landscape and 8 or 10)
+    local pane_gap = Theme:s(16)
+    local tiles_area_w = (is_landscape and has_right_pane)
+        and math.floor((inner_w - pane_gap) * 0.54)
+        or inner_w
+    local right_area_w = (is_landscape and has_right_pane)
+        and (inner_w - tiles_area_w - pane_gap)
+        or inner_w
+
+    local cols = (is_landscape and not has_right_pane) and 4 or 3
+    local tile_w = math.floor((tiles_area_w - tile_gap * (cols - 1)) / cols)
+    local tile_h = Theme:s(is_landscape and 44 or 54)
 
     local function build_tile(action_id)
         local def = Actions:get(action_id, settings.custom_koplugin_actions)
@@ -150,16 +165,16 @@ function QuickControls:buildUI()
                         align = "center",
                         TextWidget:new{
                             text = def.qc_label or def.label or action_id,
-                            face = Theme:sansBold(12),
+                            face = Theme:sansBold(is_landscape and 11 or 12),
                             fgcolor = fg,
-                            max_width = tile_w - Theme:s(12),
+                            max_width = tile_w - Theme:s(10),
                         },
                         VerticalSpan:new{ width = Theme:s(2) },
                         TextWidget:new{
                             text = state_str,
                             face = Theme:small(10),
                             fgcolor = sub_fg,
-                            max_width = tile_w - Theme:s(12),
+                            max_width = tile_w - Theme:s(10),
                         },
                     },
                 },
@@ -167,7 +182,6 @@ function QuickControls:buildUI()
         }
     end
 
-    local tile_ids = settings.qc_tiles or { "wifi", "night", "frontlight", "rotation", "zenlock", "deghost" }
     local built_tiles = {}
     for _, tid in ipairs(tile_ids) do
         local w = build_tile(tid)
@@ -176,19 +190,9 @@ function QuickControls:buildUI()
         end
     end
 
-    local content = VerticalGroup:new{
-        align = "left",
-        header,
-        VerticalSpan:new{ width = Theme:s(8) },
-        LineWidget:new{
-            dimen = Geom:new{ w = inner_w, h = Theme:s(1) },
-            background = Theme.border_light,
-        },
-    }
-
+    local tiles_col = nil
     if #built_tiles > 0 then
-        table.insert(content, VerticalSpan:new{ width = Theme:s(10) })
-        local cols = 3
+        tiles_col = VerticalGroup:new{ align = "left" }
         local num_rows = math.ceil(#built_tiles / cols)
         for r = 0, num_rows - 1 do
             local row_group = HorizontalGroup:new{ align = "center" }
@@ -204,23 +208,20 @@ function QuickControls:buildUI()
                     table.insert(row_group, HorizontalSpan:new{ width = tile_gap })
                 end
             end
-            table.insert(content, row_group)
+            table.insert(tiles_col, row_group)
             if r < num_rows - 1 then
-                table.insert(content, VerticalSpan:new{ width = tile_gap })
+                table.insert(tiles_col, VerticalSpan:new{ width = tile_gap })
             end
         end
     end
 
-    local show_brightness = (settings.qc_show_brightness ~= false) and fl.supported
-    local show_warmth = (settings.qc_show_warmth ~= false) and supports_warmth
-    local show_presets = (settings.qc_show_presets ~= false) and fl.supported
-
-    if show_brightness or show_warmth then
-        table.insert(content, VerticalSpan:new{ width = Theme:s(12) })
+    local controls_col = nil
+    if has_right_pane then
+        controls_col = VerticalGroup:new{ align = "left" }
         if show_brightness then
-            table.insert(content, Components.StepSlider{
+            table.insert(controls_col, Components.StepSlider{
                 label = "Frontlight Brightness",
-                width = inner_w,
+                width = right_area_w,
                 value_pct = fl.on and fl.pct or 0,
                 readout = string.format("%d%%", fl.on and fl.pct or 0),
                 on_change = function(new_pct)
@@ -230,12 +231,12 @@ function QuickControls:buildUI()
             })
         end
         if show_brightness and show_warmth then
-            table.insert(content, VerticalSpan:new{ width = Theme:s(10) })
+            table.insert(controls_col, VerticalSpan:new{ width = Theme:s(is_landscape and 8 or 10) })
         end
         if show_warmth then
-            table.insert(content, Components.StepSlider{
+            table.insert(controls_col, Components.StepSlider{
                 label = "Color Warmth",
-                width = inner_w,
+                width = right_area_w,
                 value_pct = warmth.pct,
                 readout = string.format("%d%%", warmth.pct),
                 on_change = function(new_pct)
@@ -244,44 +245,74 @@ function QuickControls:buildUI()
                 end,
             })
         end
-    end
-
-    if show_presets then
-        table.insert(content, VerticalSpan:new{ width = Theme:s(12) })
-        local presets = HorizontalGroup:new{
-            align = "center",
-            TextWidget:new{
-                text = "Presets:",
-                face = Theme:small(11),
-                fgcolor = Theme.ink_secondary,
-            },
-            HorizontalSpan:new{ width = Theme:s(8) },
-        }
-        local preset_list = {
-            { id = "daylight", label = "Daylight" },
-            { id = "indoor", label = "Indoor" },
-            { id = "bedtime", label = "Bedtime" },
-            { id = "off", label = "Off" },
-        }
-        for i, p in ipairs(preset_list) do
-            table.insert(presets, Components.PillBadge{
-                text = p.label,
-                font_size = 11,
-                pad_v = 3,
-                pad_h = 9,
-                on_tap = function()
-                    Hardware:applyLightingPreset(p.id)
-                    self:refreshDrawer("fast")
-                end,
-            })
-            if i < #preset_list then
-                table.insert(presets, HorizontalSpan:new{ width = Theme:s(6) })
+        if show_presets then
+            if show_brightness or show_warmth then
+                table.insert(controls_col, VerticalSpan:new{ width = Theme:s(is_landscape and 8 or 12) })
             end
+            local presets = HorizontalGroup:new{
+                align = "center",
+                TextWidget:new{
+                    text = "Presets:",
+                    face = Theme:small(11),
+                    fgcolor = Theme.ink_secondary,
+                },
+                HorizontalSpan:new{ width = Theme:s(6) },
+            }
+            local preset_list = {
+                { id = "daylight", label = "Daylight" },
+                { id = "indoor", label = "Indoor" },
+                { id = "bedtime", label = "Bedtime" },
+                { id = "off", label = "Off" },
+            }
+            for i, p in ipairs(preset_list) do
+                table.insert(presets, Components.PillBadge{
+                    text = p.label,
+                    font_size = 11,
+                    pad_v = 3,
+                    pad_h = is_landscape and 7 or 9,
+                    on_tap = function()
+                        Hardware:applyLightingPreset(p.id)
+                        self:refreshDrawer("fast")
+                    end,
+                })
+                if i < #preset_list then
+                    table.insert(presets, HorizontalSpan:new{ width = Theme:s(5) })
+                end
+            end
+            table.insert(controls_col, presets)
         end
-        table.insert(content, presets)
     end
 
-    if #built_tiles == 0 and not show_brightness and not show_warmth and not show_presets then
+    local content = VerticalGroup:new{
+        align = "left",
+        header,
+        VerticalSpan:new{ width = Theme:s(8) },
+        LineWidget:new{
+            dimen = Geom:new{ w = inner_w, h = Theme:s(1) },
+            background = Theme.border_light,
+        },
+    }
+
+    if is_landscape and tiles_col and controls_col then
+        table.insert(content, VerticalSpan:new{ width = Theme:s(10) })
+        table.insert(content, HorizontalGroup:new{
+            align = "top",
+            tiles_col,
+            HorizontalSpan:new{ width = pane_gap },
+            controls_col,
+        })
+    else
+        if tiles_col then
+            table.insert(content, VerticalSpan:new{ width = Theme:s(10) })
+            table.insert(content, tiles_col)
+        end
+        if controls_col then
+            table.insert(content, VerticalSpan:new{ width = Theme:s(12) })
+            table.insert(content, controls_col)
+        end
+    end
+
+    if not tiles_col and not controls_col then
         table.insert(content, VerticalSpan:new{ width = Theme:s(16) })
         table.insert(content, CenterContainer:new{
             dimen = Geom:new{ w = inner_w, h = Theme:s(36) },

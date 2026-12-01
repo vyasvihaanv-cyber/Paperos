@@ -127,8 +127,11 @@ function ReaderOverlay:buildUI()
     local sw, sh = Theme:screenSize()
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
 
+    local is_landscape = (sw > sh)
     local info = self:getBookProgress()
-    local bar_w = math.min(sw - Theme:s(24), Theme:s(560))
+    local bar_w = is_landscape
+        and math.min(sw - Theme:s(40), Theme:s(680))
+        or math.min(sw - Theme:s(24), Theme:s(560))
     local inner_w = bar_w - Theme:s(24)
 
     -- Top Floating Zen Bar (Return goes to previous screen, NO Controls button)

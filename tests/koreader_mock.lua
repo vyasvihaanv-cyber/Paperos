@@ -950,6 +950,67 @@ function M.run(plugin_root)
     assert(has_mem_row == true, "Device Properties must report Lua RAM telemetry")
     mem_plugin:closeHome()
 
+    -- 10. Test Landscape Layout Polish (1448x1072) across all screens & modals
+    local LibraryView = require("ui/library_view")
+    local KeyboardModal = require("ui/keyboard_modal")
+    local ReaderOverlay = require("ui/reader_overlay")
+    local ls_plugin = PaperOS:new{ ui = { menu = { registerToMainMenu = function() end } } }
+    Actions:execute("rotation", { plugin = ls_plugin, shell = ls_plugin.shell })
+    assert(Hardware:isLandscape() == true, "Test 10 requires Landscape screen (1448x1072)")
+    local ls_bb = make_mock_bb(1448, 1072)
+
+    -- 10a. Home 2-column landscape layout builds & paints cleanly
+    ls_plugin.shell:switchTab("home", { from_nav = true })
+    ls_plugin.shell:paintTo(ls_bb, 0, 0)
+    assert(ls_plugin.shell.dimen.w == 1448 and ls_plugin.shell.dimen.h == 1072, "Landscape shell dimensions must match 1448x1072")
+
+    -- 10b. Library landscape grid dimensions (3x2 -> 4x2=8, 3x3 -> 5x2=10) & build
+    local cols_32, rows_32, per_32 = LibraryView.resolve_grid_dims({ grid_preset = "3x2" }, true)
+    assert(cols_32 == 4 and rows_32 == 2 and per_32 == 8, "Landscape 3x2 preset should adapt to 4x2 (8 items)")
+    local cols_33, rows_33, per_33 = LibraryView.resolve_grid_dims({ grid_preset = "3x3" }, true)
+    assert(cols_33 == 5 and rows_33 == 2 and per_33 == 10, "Landscape 3x3 preset should adapt to 5x2 (10 items)")
+    ls_plugin.shell:switchTab("library", { from_nav = true })
+    ls_plugin.shell:paintTo(ls_bb, 0, 0)
+
+    -- 10c. Settings Hub (2-col) and Device Properties (2-col + v1.2.4) in landscape
+    ls_plugin.shell:switchTab("settings", { from_nav = true })
+    ls_plugin.shell:paintTo(ls_bb, 0, 0)
+    ls_plugin.shell:openSettingsSubview("device")
+    ls_plugin.shell:paintTo(ls_bb, 0, 0)
+    local dprops_ls = Hardware:getDeviceProperties(ls_plugin.settings)
+    assert(dprops_ls[1].value == "AeraOS v1.2.4", "OS Shell property must reflect v1.2.4")
+
+    -- 10d. QuickControls 2-pane landscape layout
+    local ls_qc = ls_plugin:showQuickControls()
+    ls_qc:paintTo(ls_bb, 0, 0)
+    assert(ls_qc.drawer_frame.dimen.w == 1448, "Landscape QuickControls drawer must span 1448px cleanly")
+    ls_qc:closeDrawer()
+
+    -- 10e. KeyboardModal compact landscape panel
+    local kb = KeyboardModal:new{
+        title = "Search Library",
+        initial_text = "dune",
+        on_submit = function() end,
+        on_cancel = function() end,
+    }
+    kb:paintTo(ls_bb, 0, 0)
+    assert(kb.dimen.w == 1448 and kb.dimen.h == 1072, "Landscape KeyboardModal must span 1448x1072")
+    kb:closeModal()
+
+    -- 10f. ReaderOverlay HUD in landscape
+    local ro = ReaderOverlay:new{
+        plugin = ls_plugin,
+        hud_tab = "browse",
+    }
+    ro:paintTo(ls_bb, 0, 0)
+    assert(ro.dimen.w == 1448 and ro.dimen.h == 1072, "Landscape ReaderOverlay must span 1448x1072")
+    ro:closeOverlay()
+
+    -- Restore portrait cleanly
+    Actions:execute("rotation", { plugin = ls_plugin, shell = ls_plugin.shell })
+    assert(Hardware:isLandscape() == false, "Landscape test must restore portrait cleanly")
+    ls_plugin:closeHome()
+
     print("ALL LUA INTEGRATION TESTS PASSED")
 end
 
