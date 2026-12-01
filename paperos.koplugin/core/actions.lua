@@ -69,6 +69,15 @@ Actions.CATALOG = {
         qc = true,
     },
     {
+        id = "plugins",
+        label = "Plugins",
+        qc_label = "All Plugins",
+        subtitle = ".koplugin Hub",
+        kind = "paperos",
+        nav = true,
+        qc = true,
+    },
+    {
         id = "appearance",
         label = "Theme",
         qc_label = "Fonts & Paper",
@@ -384,6 +393,46 @@ Actions.KOREADER_BUILTINS = {
     { id = "ko_restart", title = "Restart KOReader", sub = "Reload KOReader & active plugins", pill = "Restart" },
 }
 
+local KNOWN_KOPLUGIN_KEYS = {
+    storefront = true,
+    statistics = true,
+    opds = true,
+    kosync = true,
+    vocabbuilder = true,
+    calibre = true,
+    wallabag = true,
+    rakuyomi = true,
+    zlibrary = true,
+    terminal = true,
+    ssh = true,
+    anki = true,
+    hardcover = true,
+    exporter = true,
+    newsdownloader = true,
+    coverbrowser = true,
+    projecttitle = true,
+    readtimer = true,
+    autosuspend = true,
+    autodim = true,
+    batterystats = true,
+    gestures = true,
+    movetoarchive = true,
+    keepalive = true,
+    systemstat = true,
+    perceptionexpander = true,
+    hotcorner = true,
+    externalkeyboard = true,
+    texteditor = true,
+    evernote = true,
+    docsettings = true,
+}
+
+local INTERNAL_MENU_SKIP = {
+    paperos_home = true,
+    paperos_quick_controls = true,
+    paperos_reader_hud = true,
+}
+
 local function build_lookup()
     local map = {}
     for _, item in ipairs(Actions.CATALOG) do
@@ -393,6 +442,130 @@ local function build_lookup()
 end
 
 Actions._by_id = build_lookup()
+Actions._discovered_plugins = nil
+Actions._last_plugin = nil
+
+local function resolve_ui(plugin)
+    if plugin and plugin.ui then
+        return plugin.ui
+    end
+    if Actions._last_plugin and Actions._last_plugin.ui then
+        return Actions._last_plugin.ui
+    end
+    local ok_fm, FM = pcall(require, "apps/filemanager/filemanager")
+    if ok_fm and FM and FM.instance then
+        return FM.instance
+    end
+    local ok_ru, RU = pcall(require, "apps/reader/readerui")
+    if ok_ru and RU and RU.instance then
+        return RU.instance
+    end
+    return nil
+end
+
+local function shorten_label(text, max_len)
+    local s = tostring(text or ""):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    if #s > max_len then
+        return s:sub(1, max_len - 1) .. "."
+    end
+    return s
+end
+
+local function read_meta_file(meta_path)
+    if not meta_path or type(loadfile) ~= "function" then
+        return nil
+    end
+    local chunk = loadfile(meta_path)
+    if not chunk then
+        return nil
+    end
+    local ok, meta = pcall(chunk)
+    if ok and type(meta) == "table" then
+        return meta
+    end
+    return nil
+end
+
+local function scan_plugin_metas()
+    local metas = {}
+    local ok_ds, DataStorage = pcall(require, "datastorage")
+    local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
+    if not ok_lfs then
+        ok_lfs, lfs = pcall(require, "lfs")
+    end
+    if not ok_lfs or not lfs or not lfs.dir then
+        return metas
+    end
+    local dirs = { "./plugins" }
+    if ok_ds and DataStorage and DataStorage.getDataDir then
+        table.insert(dirs, 1, DataStorage:getDataDir() .. "/plugins")
+    end
+    for _, root in ipairs(dirs) do
+        local ok_iter, iter, dir_obj = pcall(lfs.dir, root)
+        if ok_iter and iter then
+            for entry in iter, dir_obj do
+                local pname = entry:match("^(.+)%.koplugin$")
+                if pname and pname ~= "paperos" then
+                    local meta = read_meta_file(root .. "/" .. entry .. "/_meta.lua")
+                    if meta then
+                        metas[meta.name or pname] = meta
+                        metas[pname] = meta
+                    else
+                        metas[pname] = { name = pname }
+                    end
+                end
+            end
+        end
+    end
+    return metas
+end
+
+local function detect_widget_meta(widget, key, meta_cache)
+    local wname = (type(widget) == "table" and widget.name) or key
+    if type(wname) ~= "string" then
+        wname = tostring(key or "")
+    end
+    local meta = meta_cache[wname] or meta_cache[key]
+    local is_koplugin = (meta ~= nil)
+        or (KNOWN_KOPLUGIN_KEYS[wname:lower()] == true)
+        or (KNOWN_KOPLUGIN_KEYS[tostring(key):lower()] == true)
+
+    if type(widget) == "table" and widget.addToMainMenu and debug and debug.getinfo then
+        local ok_info, info = pcall(debug.getinfo, widget.addToMainMenu, "S")
+        local src = ok_info and info and info.source or ""
+        if src:sub(1, 1) == "@" then
+            src = src:sub(2)
+        end
+        local ko_dir = src:match("^(.*[/\\][^/\\]+%.koplugin)[/\\]")
+        if ko_dir then
+            is_koplugin = true
+            if not meta then
+                meta = read_meta_file(ko_dir .. "/_meta.lua")
+                if meta then
+                    meta_cache[wname] = meta
+                end
+            end
+        end
+    end
+    return is_koplugin, meta, wname
+end
+
+local function eval_item_text(entry)
+    if type(entry) ~= "table" then
+        return ""
+    end
+    local t = entry.text
+    if (not t or t == "") and type(entry.text_func) == "function" then
+        local ok, res = pcall(entry.text_func)
+        if ok and res then
+            t = res
+        end
+    end
+    if type(t) ~= "string" then
+        return ""
+    end
+    return t:gsub("\n", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+end
 
 local function discover_dispatcher_actions()
     local discovered = {}
@@ -418,16 +591,16 @@ local function discover_dispatcher_actions()
             local key = type(entry) == "table" and (entry.id or k) or k
             if type(key) == "string" and key ~= "" and not key:match("^paperos_") and not seen[key] then
                 if type(entry) == "table" and (entry.event or entry.title) then
-                    local title = tostring(entry.title or key)
-                    if #title > 14 then
-                        title = title:sub(1, 13) .. "."
-                    end
+                    local full_title = tostring(entry.title or key)
+                    local title = shorten_label(full_title, 14)
                     table.insert(discovered, {
                         id = "disp:" .. key,
+                        title = full_title,
                         label = title,
                         qc_label = title,
                         subtitle = "Dispatcher",
                         kind = "koplugin",
+                        is_koplugin = KNOWN_KOPLUGIN_KEYS[key:lower()] or false,
                         event = entry.event,
                         arg = entry.arg,
                         dispatcher_id = key,
@@ -446,7 +619,236 @@ local function discover_dispatcher_actions()
     return discovered
 end
 
-function Actions:getCatalog(scope, include_custom)
+function Actions:discoverInstalledPlugins(plugin, force_refresh)
+    if plugin then
+        self._last_plugin = plugin
+    end
+    local ui = resolve_ui(plugin)
+    if self._discovered_plugins and not force_refresh and self._last_ui == ui then
+        return self._discovered_plugins
+    end
+    self._last_ui = ui
+    local meta_cache = scan_plugin_metas()
+    local collected = {}
+    local by_key = {}
+
+    local function register_menu_entry(key, entry, widget)
+        if type(key) ~= "string" or key == "" or INTERNAL_MENU_SKIP[key] or key:match("^paperos") then
+            return
+        end
+        if type(entry) ~= "table" then
+            return
+        end
+        if entry.separator and not entry.text and not entry.text_func then
+            return
+        end
+        if not entry.callback and not entry.sub_item_table and not entry.sub_item_table_func then
+            return
+        end
+
+        local title = eval_item_text(entry)
+        if title == "" then
+            title = key:gsub("_", " ")
+        end
+        local is_ko, meta, wname = detect_widget_meta(widget, key, meta_cache)
+        local has_sub = (type(entry.sub_item_table) == "table" or type(entry.sub_item_table_func) == "function")
+        local ver = meta and meta.version and ("v" .. tostring(meta.version)) or nil
+        local hint = entry.sorting_hint and tostring(entry.sorting_hint):gsub("_", " ") or nil
+        local source_tag = is_ko and ".koplugin" or "KOReader"
+        local sub_parts = { source_tag }
+        if ver then
+            table.insert(sub_parts, ver)
+        elseif has_sub and not entry.callback then
+            table.insert(sub_parts, "Submenu")
+        elseif hint then
+            table.insert(sub_parts, hint)
+        end
+
+        local action_id = "ko_menu:" .. key
+        local existing = by_key[action_id]
+        if existing then
+            if entry.callback and not existing.callback then
+                existing.callback = entry.callback
+            end
+            if has_sub and not existing.has_submenu then
+                existing.has_submenu = true
+                existing.sub_item_table = entry.sub_item_table
+                existing.sub_item_table_func = entry.sub_item_table_func
+            end
+            return
+        end
+
+        local item = {
+            id = action_id,
+            menu_key = key,
+            plugin_name = wname,
+            title = title,
+            label = shorten_label(title, 12),
+            qc_label = shorten_label(title, 16),
+            subtitle = table.concat(sub_parts, " · "),
+            description = meta and meta.description or nil,
+            version = meta and meta.version or nil,
+            is_koplugin = is_ko,
+            sorting_hint = entry.sorting_hint,
+            has_submenu = has_sub,
+            callback = entry.callback,
+            sub_item_table = entry.sub_item_table,
+            sub_item_table_func = entry.sub_item_table_func,
+            hold_callback = entry.hold_callback,
+            checked_func = entry.checked_func,
+            enabled_func = entry.enabled_func,
+            menu_ref = ui and ui.menu or nil,
+            kind = "koplugin",
+            nav = true,
+            qc = true,
+        }
+        by_key[action_id] = item
+        self._by_id[action_id] = item
+        table.insert(collected, item)
+    end
+
+    if ui and ui.menu then
+        local seen_widgets = {}
+        local function scan_widget(w)
+            if type(w) ~= "table" or seen_widgets[w] or w.name == "paperos" or w.name == "paperos_shell" then
+                return
+            end
+            seen_widgets[w] = true
+            if type(w.addToMainMenu) == "function" then
+                local temp = {}
+                local ok = pcall(w.addToMainMenu, w, temp)
+                if ok then
+                    for k, entry in pairs(temp) do
+                        register_menu_entry(k, entry, w)
+                    end
+                end
+            end
+        end
+
+        if type(ui.menu.registered_widgets) == "table" then
+            for _, w in ipairs(ui.menu.registered_widgets) do
+                scan_widget(w)
+            end
+        end
+        if type(ui) == "table" then
+            for _, child in ipairs(ui) do
+                scan_widget(child)
+            end
+        end
+        if type(ui.menu.menu_items) == "table" then
+            for k, entry in pairs(ui.menu.menu_items) do
+                register_menu_entry(k, entry, nil)
+            end
+        end
+    end
+
+    -- Include Dispatcher-registered plugin actions not already represented by a menu item
+    local disp_list = discover_dispatcher_actions()
+    local covered_keys = {}
+    for _, item in ipairs(collected) do
+        if item.menu_key then
+            covered_keys[item.menu_key:lower()] = true
+        end
+        if item.plugin_name then
+            covered_keys[item.plugin_name:lower()] = true
+        end
+    end
+    for _, d in ipairs(disp_list) do
+        local dk = (d.dispatcher_id or ""):lower()
+        if not covered_keys[dk] then
+            self._by_id[d.id] = d
+            table.insert(collected, d)
+        end
+    end
+
+    table.sort(collected, function(a, b)
+        if (a.is_koplugin and true or false) ~= (b.is_koplugin and true or false) then
+            return a.is_koplugin == true
+        end
+        return (a.title or a.label):lower() < (b.title or b.label):lower()
+    end)
+
+    self._discovered_plugins = collected
+    return collected
+end
+
+function Actions:resolveMenuItems(node)
+    local raw = nil
+    if type(node) == "table" then
+        if type(node.sub_item_table_func) == "function" then
+            local ok, res = pcall(node.sub_item_table_func)
+            if ok and type(res) == "table" then
+                raw = res
+            end
+        elseif type(node.sub_item_table) == "table" then
+            raw = node.sub_item_table
+        end
+    end
+
+    local resolved = {}
+    if type(raw) ~= "table" then
+        return resolved
+    end
+
+    for _, entry in ipairs(raw) do
+        if type(entry) == "table" then
+            local title = eval_item_text(entry)
+            if title ~= "" and (entry.callback or entry.sub_item_table or entry.sub_item_table_func or entry.checked_func) then
+                local checked = nil
+                if type(entry.checked_func) == "function" then
+                    local ok_c, val_c = pcall(entry.checked_func)
+                    if ok_c then
+                        checked = val_c and true or false
+                    end
+                end
+                local enabled = true
+                if type(entry.enabled_func) == "function" then
+                    local ok_e, val_e = pcall(entry.enabled_func)
+                    if ok_e and val_e == false then
+                        enabled = false
+                    end
+                end
+                local has_sub = (type(entry.sub_item_table) == "table" or type(entry.sub_item_table_func) == "function")
+                table.insert(resolved, {
+                    title = title,
+                    checked = checked,
+                    enabled = enabled,
+                    has_submenu = has_sub,
+                    callback = entry.callback,
+                    sub_item_table = entry.sub_item_table,
+                    sub_item_table_func = entry.sub_item_table_func,
+                    hold_callback = entry.hold_callback,
+                    checked_func = entry.checked_func,
+                    enabled_func = entry.enabled_func,
+                    menu_ref = node.menu_ref,
+                    keep_menu_open = entry.keep_menu_open,
+                })
+            end
+        end
+    end
+    return resolved
+end
+
+function Actions:findMatchingMenuPlugin(def, plugin)
+    local list = self:discoverInstalledPlugins(plugin)
+    local keys = {}
+    if def.dispatcher_id then
+        keys[def.dispatcher_id:lower()] = true
+    end
+    if def.id then
+        keys[def.id:gsub("^ko_", ""):lower()] = true
+    end
+    for _, item in ipairs(list) do
+        local mk = item.menu_key and item.menu_key:lower()
+        local pn = item.plugin_name and item.plugin_name:lower()
+        if (mk and keys[mk]) or (pn and keys[pn]) then
+            return item
+        end
+    end
+    return nil
+end
+
+function Actions:getCatalog(scope, include_custom, plugin)
     local result = {}
     local supports_warmth = Hardware:hasNaturalLight()
 
@@ -457,8 +859,8 @@ function Actions:getCatalog(scope, include_custom)
         end
     end
 
-    local discovered = discover_dispatcher_actions()
-    for _, item in ipairs(discovered) do
+    local plugins_list = self:discoverInstalledPlugins(plugin, plugin ~= nil)
+    for _, item in ipairs(plugins_list) do
         self._by_id[item.id] = item
         table.insert(result, item)
     end
@@ -486,11 +888,11 @@ function Actions:getCatalog(scope, include_custom)
     return result
 end
 
-function Actions:get(action_id, custom_list)
+function Actions:get(action_id, custom_list, plugin)
     if self._by_id[action_id] then
         return self._by_id[action_id]
     end
-    self:getCatalog(nil, custom_list)
+    self:getCatalog(nil, custom_list, plugin)
     if self._by_id[action_id] then
         return self._by_id[action_id]
     end
@@ -551,7 +953,7 @@ function Actions:getTileStatus(action_id, plugin)
         local on = settings.lockdown_mode and true or false
         return on and "Locked" or "Off", on
     end
-    local def = self:get(action_id, settings.custom_koplugin_actions)
+    local def = self:get(action_id, settings.custom_koplugin_actions, plugin)
     return (def and def.subtitle) or "Action", false
 end
 
@@ -560,7 +962,7 @@ function Actions:execute(action_id, ctx)
     local plugin = ctx.plugin
     local shell = ctx.shell or (plugin and plugin.shell)
     local settings = plugin and plugin.settings or {}
-    local def = self:get(action_id, settings.custom_koplugin_actions)
+    local def = self:get(action_id, settings.custom_koplugin_actions, plugin)
 
     if action_id == "home" or action_id == "library" or action_id == "settings" then
         if ctx.close_qc then
@@ -572,11 +974,12 @@ function Actions:execute(action_id, ctx)
             plugin:showHome(action_id)
         end
         return true, "ui"
-    elseif action_id == "device_info" or action_id == "ko_builtins" or action_id == "appearance"
-        or action_id == "aera_opds" or action_id == "bt_menu" then
+    elseif action_id == "device_info" or action_id == "ko_builtins" or action_id == "plugins"
+        or action_id == "appearance" or action_id == "aera_opds" or action_id == "bt_menu" then
         local subview_map = {
             device_info = "device",
             ko_builtins = "koreader",
+            plugins = "plugins",
             appearance = "appearance",
             aera_opds = "opds",
             bt_menu = "bluetooth_cfg",
@@ -699,7 +1102,52 @@ function Actions:execute(action_id, ctx)
         return true, "ui"
     end
 
-    -- KOReader / .koplugin Dispatcher or Event execution
+    -- Direct .koplugin / menu-registered plugin callback or submenu execution
+    if def and (def.callback or def.sub_item_table or def.sub_item_table_func) then
+        if ctx.close_qc then
+            ctx.close_qc()
+        end
+        if def.enabled_func then
+            local ok_en, enabled = pcall(def.enabled_func)
+            if ok_en and enabled == false then
+                UIManager:show(InfoMessage:new{
+                    text = string.format(_("%s is currently unavailable."), def.title or def.label or "Plugin"),
+                    timeout = 2,
+                })
+                return false, "ui"
+            end
+        end
+        if def.callback then
+            local ok_cb, err = pcall(def.callback, def.menu_ref)
+            if not ok_cb then
+                UIManager:show(InfoMessage:new{
+                    text = string.format(_("Failed to open %s: %s"), def.title or "plugin", tostring(err)),
+                    timeout = 3,
+                })
+            end
+            return ok_cb, "ui"
+        end
+        if shell and shell.openPluginDetail then
+            shell:openPluginDetail(def, { from_nav = ctx.from_nav })
+            return true, "ui"
+        end
+        local ok_m, Menu = pcall(require, "ui/widget/menu")
+        local items = self:resolveMenuItems(def)
+        if ok_m and Menu and #items > 0 then
+            local menu = Menu:new{
+                title = def.title or def.label or _("Plugin"),
+                item_table = items,
+                is_borderless = true,
+                is_popout = false,
+                title_bar_fm_style = true,
+            }
+            UIManager:show(menu)
+            return true, "ui"
+        end
+        return false, "ui"
+    end
+
+    -- KOReader / .koplugin Dispatcher, matching menu callback, or Event execution
     if def and (def.dispatcher_id or def.event) then
         if ctx.close_qc then
             ctx.close_qc()
@@ -711,6 +1159,12 @@ function Actions:execute(action_id, ctx)
             end)
             if ok and res then
                 handled = true
+            end
+        end
+        if not handled then
+            local matched = self:findMatchingMenuPlugin(def, plugin)
+            if matched then
+                return self:execute(matched.id, ctx)
             end
         end
         if not handled and def.event then

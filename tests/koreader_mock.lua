@@ -773,6 +773,103 @@ function M.run(plugin_root)
     assert(quit_called == true, "return_kindle / exitToStockUI must invoke UIManager:quit()")
     assert(#sent_events > 0 and sent_events[#sent_events].name == "Exit", "exitToStockUI must broadcast Exit event")
 
+    -- 7. Test Live .koplugin Discovery (Storefront + submenu plugin) & Pinning
+    local storefront_opened = false
+    local wallabag_auto_sync = false
+    local wallabag_sync_ran = false
+    local mock_storefront = {
+        name = "storefront",
+        addToMainMenu = function(_, menu_items)
+            menu_items.storefront = {
+                text = "Storefront",
+                sorting_hint = "more_tools",
+                callback = function()
+                    storefront_opened = true
+                end,
+            }
+        end,
+    }
+    local mock_wallabag = {
+        name = "wallabag",
+        addToMainMenu = function(_, menu_items)
+            menu_items.wallabag = {
+                text = "Wallabag",
+                sorting_hint = "more_tools",
+                sub_item_table_func = function()
+                    return {
+                        {
+                            text = "Auto Sync on Wi-Fi",
+                            checked_func = function() return wallabag_auto_sync end,
+                            callback = function() wallabag_auto_sync = not wallabag_auto_sync end,
+                        },
+                        {
+                            text = "Account & Server",
+                            sub_item_table = {
+                                {
+                                    text = "Sync Articles Now",
+                                    callback = function() wallabag_sync_ran = true end,
+                                },
+                            },
+                        },
+                    }
+                end,
+            }
+        end,
+    }
+    local plugin_host = PaperOS:new{
+        ui = {
+            menu = {
+                registerToMainMenu = function() end,
+                registered_widgets = { mock_storefront, mock_wallabag },
+                menu_items = {},
+            },
+        },
+    }
+    local discovered = Actions:discoverInstalledPlugins(plugin_host, true)
+    assert(#discovered >= 2, "Should discover Storefront and Wallabag .koplugin entries")
+    local nav_cat = Actions:getCatalog("nav", nil, plugin_host)
+    local has_sf_in_cat = false
+    for _, item in ipairs(nav_cat) do
+        if item.id == "ko_menu:storefront" then has_sf_in_cat = true end
+    end
+    assert(has_sf_in_cat, "Discovered Storefront .koplugin must appear in Nav Bar / Quick Controls customizer catalog")
+
+    plugin_host.shell:switchTab("settings", { from_nav = true })
+    plugin_host.shell:paintTo({}, 0, 0)
+    assert(has_text(plugin_host.shell[1], "Installed Plugins (.koplugin)"), "Settings Hub should list Installed Plugins (.koplugin)")
+    plugin_host.shell:openSettingsSubview("plugins")
+    plugin_host.shell:paintTo({}, 0, 0)
+    assert(has_text(plugin_host.shell[1], "Storefront"), "Installed Plugins subview must render Storefront")
+    assert(has_text(plugin_host.shell[1], "Wallabag"), "Installed Plugins subview must render Wallabag")
+
+    Actions:execute("ko_menu:storefront", { plugin = plugin_host, shell = plugin_host.shell })
+    assert(storefront_opened == true, "Executing ko_menu:storefront should run Storefront callback")
+
+    Actions:execute("ko_menu:wallabag", { plugin = plugin_host, shell = plugin_host.shell })
+    plugin_host.shell:paintTo({}, 0, 0)
+    assert(plugin_host.shell.settings_subview == "plugin_detail", "Submenu plugin should open AeraOS plugin_detail view")
+    assert(has_text(plugin_host.shell[1], "Auto Sync on Wi-Fi"), "plugin_detail should show dynamic submenu items")
+    assert(has_text(plugin_host.shell[1][1][1], "<- Back"), "plugin_detail opened from Plugins should show <- Back")
+
+    local resolved_wb = Actions:resolveMenuItems(plugin_host.shell.plugin_detail_node)
+    resolved_wb[1].callback()
+    assert(wallabag_auto_sync == true, "Plugin submenu toggle callback should work")
+    plugin_host.shell:openPluginDetail(resolved_wb[2])
+    plugin_host.shell:paintTo({}, 0, 0)
+    assert(has_text(plugin_host.shell[1], "Sync Articles Now"), "Nested plugin submenu should render cleanly")
+    local nested_items = Actions:resolveMenuItems(plugin_host.shell.plugin_detail_node)
+    nested_items[1].callback()
+    assert(wallabag_sync_ran == true, "Nested plugin leaf callback should execute")
+    assert(plugin_host.shell:goBack() == true, "goBack from nested plugin submenu should return to parent plugin menu")
+    assert(plugin_host.shell:goBack() == true and plugin_host.shell.settings_subview == "plugins", "goBack from plugin menu should return to Installed Plugins")
+
+    -- Pin Storefront directly to Bottom Nav Bar and execute from Home
+    plugin_host:toggleNavItem("ko_menu:storefront")
+    plugin_host.shell:exitSettings()
+    plugin_host.shell:paintTo({}, 0, 0)
+    assert(has_text(plugin_host.shell[1], "Storefront"), "Pinned Storefront .koplugin should appear in Bottom Nav Bar")
+    plugin_host:closeHome()
+
     print("ALL LUA INTEGRATION TESTS PASSED")
 end
 

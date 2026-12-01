@@ -886,6 +886,17 @@ local function build_koreader_builtins_subview(shell, content_w, content_h)
         },
     }
 
+    local all_plugins_btn = Components.PillBadge{
+        text = "Installed .koplugin >",
+        filled = true,
+        font_size = 10,
+        pad_v = 3,
+        pad_h = 9,
+        on_tap = function()
+            shell:openSettingsSubview("plugins")
+        end,
+    }
+
     return FrameContainer:new{
         bordersize = 0,
         padding_top = Theme:s(8),
@@ -895,7 +906,7 @@ local function build_koreader_builtins_subview(shell, content_w, content_h)
         background = Theme.paper,
         VerticalGroup:new{
             align = "left",
-            subview_toolbar(inner_w, "Launch built-in KOReader tools & system dialogs"),
+            subview_toolbar(inner_w, "Built-in KOReader tools & system dialogs", all_plugins_btn),
             VerticalSpan:new{ width = Theme:s(6) },
             Components.CardFrame{ padding = 0, child = list_group },
             VerticalSpan:new{ width = Theme:s(8) },
@@ -911,7 +922,7 @@ local function build_customizer_subview(shell, content_w, content_h, mode)
     local inner_w = content_w - pad_x * 2
     local is_nav = (mode == "nav")
     local active_list = is_nav and (settings.nav_items or {}) or (settings.qc_tiles or {})
-    local catalog = Actions:getCatalog(is_nav and "nav" or "qc", settings.custom_koplugin_actions)
+    local catalog = Actions:getCatalog(is_nav and "nav" or "qc", settings.custom_koplugin_actions, plugin)
     local entries = build_ordered_catalog(active_list, catalog)
 
     local reset_btn = Components.PillBadge{
@@ -1521,6 +1532,328 @@ local function build_backup_subview(shell, content_w)
     }
 end
 
+local function build_plugins_subview(shell, content_w, content_h)
+    local plugin = shell.plugin
+    local pad_x = Theme:s(16)
+    local inner_w = content_w - pad_x * 2
+    local row_inner_w = inner_w - Theme:s(24)
+
+    local all_items = Actions:discoverInstalledPlugins(plugin)
+    local filter = shell.plugins_filter or "all"
+    local items = {}
+    for _, item in ipairs(all_items) do
+        if filter == "all"
+            or (filter == "koplugin" and item.is_koplugin)
+            or (filter == "tools" and not item.is_koplugin) then
+            table.insert(items, item)
+        end
+    end
+
+    local rescan_btn = Components.PillBadge{
+        text = "Rescan",
+        subtle = true,
+        font_size = 10,
+        pad_v = 3,
+        pad_h = 9,
+        on_tap = function()
+            Actions:discoverInstalledPlugins(plugin, true)
+            shell.plugins_page = 1
+            shell:rebuild()
+        end,
+    }
+
+    local filter_pills = HorizontalGroup:new{ align = "center" }
+    local filter_defs = {
+        { id = "all", label = "All" },
+        { id = "koplugin", label = ".koplugin" },
+        { id = "tools", label = "KOReader" },
+    }
+    for idx, f in ipairs(filter_defs) do
+        table.insert(filter_pills, Components.PillBadge{
+            text = f.label,
+            filled = (filter == f.id),
+            font_size = 10,
+            pad_v = 3,
+            pad_h = 9,
+            on_tap = function()
+                shell.plugins_filter = f.id
+                shell.plugins_page = 1
+                shell:rebuild()
+            end,
+        })
+        if idx < #filter_defs then
+            table.insert(filter_pills, HorizontalSpan:new{ width = Theme:s(6) })
+        end
+    end
+
+    local avail_h = math.max(Theme:s(140), (content_h or Theme:s(460)) - Theme:s(132))
+    local row_h = Theme:s(46)
+    local per_page = math.max(3, math.floor(avail_h / row_h))
+    local total_pages = math.max(1, math.ceil(math.max(1, #items) / per_page))
+    local cur_page = math.max(1, math.min(total_pages, shell.plugins_page or 1))
+    shell.plugins_page = cur_page
+
+    local list_group = VerticalGroup:new{ align = "left" }
+    if #items == 0 then
+        table.insert(list_group, make_setting_row(
+            row_inner_w,
+            "No matching plugins found",
+            "Tap Rescan or switch to All / KOReader Menu",
+            "Menu",
+            false,
+            function()
+                Actions:execute("classic_menu", { plugin = plugin, shell = shell })
+            end,
+            true
+        ))
+    else
+        local s_idx = (cur_page - 1) * per_page + 1
+        local e_idx = math.min(#items, s_idx + per_page - 1)
+        for idx = s_idx, e_idx do
+            local entry = items[idx]
+            local pill = entry.callback and "Open" or (entry.has_submenu and "Menu >" or "Run")
+            table.insert(list_group, make_setting_row(
+                row_inner_w,
+                entry.title or entry.label,
+                entry.description or entry.subtitle or ".koplugin",
+                pill,
+                entry.is_koplugin == true,
+                function()
+                    Actions:execute(entry.id, { plugin = plugin, shell = shell })
+                end,
+                not entry.is_koplugin
+            ))
+            if idx < e_idx then
+                table.insert(list_group, LineWidget:new{
+                    dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) },
+                    background = Theme.border_light,
+                })
+            end
+        end
+    end
+
+    local side_w = math.floor(inner_w * 0.28)
+    local footer_h = Theme:s(34)
+    local pager = HorizontalGroup:new{
+        align = "center",
+        LeftContainer:new{
+            dimen = Geom:new{ w = side_w, h = footer_h },
+            Components.PillBadge{
+                text = "< Prev",
+                muted = (cur_page <= 1),
+                font_size = 11,
+                pad_v = 3,
+                pad_h = 10,
+                on_tap = function()
+                    if cur_page > 1 then
+                        shell.plugins_page = cur_page - 1
+                        shell:rebuild()
+                    end
+                end,
+            },
+        },
+        CenterContainer:new{
+            dimen = Geom:new{ w = inner_w - side_w * 2, h = footer_h },
+            TextWidget:new{
+                text = string.format("Page %d of %d  (%d)", cur_page, total_pages, #items),
+                face = Theme:small(11),
+                fgcolor = Theme.ink_secondary,
+            },
+        },
+        RightContainer:new{
+            dimen = Geom:new{ w = side_w, h = footer_h },
+            Components.PillBadge{
+                text = "Next >",
+                muted = (cur_page >= total_pages),
+                font_size = 11,
+                pad_v = 3,
+                pad_h = 10,
+                on_tap = function()
+                    if cur_page < total_pages then
+                        shell.plugins_page = cur_page + 1
+                        shell:rebuild()
+                    end
+                end,
+            },
+        },
+    }
+
+    return FrameContainer:new{
+        bordersize = 0,
+        padding_top = Theme:s(8),
+        padding_left = pad_x,
+        padding_right = pad_x,
+        padding_bottom = Theme:s(6),
+        background = Theme.paper,
+        VerticalGroup:new{
+            align = "left",
+            subview_toolbar(inner_w, "Launch Storefront & installed .koplugin tools", rescan_btn),
+            VerticalSpan:new{ width = Theme:s(4) },
+            filter_pills,
+            VerticalSpan:new{ width = Theme:s(6) },
+            Components.CardFrame{ padding = 0, child = list_group },
+            VerticalSpan:new{ width = Theme:s(8) },
+            pager,
+        },
+    }
+end
+
+local function build_plugin_detail_subview(shell, content_w, content_h)
+    local plugin = shell.plugin
+    local settings = plugin.settings
+    local pad_x = Theme:s(16)
+    local inner_w = content_w - pad_x * 2
+    local row_inner_w = inner_w - Theme:s(24)
+    local node = shell.plugin_detail_node or {}
+    local items = Actions:resolveMenuItems(node)
+
+    local pin_btn = nil
+    if node.id then
+        local pinned = is_in_list(settings.qc_tiles or {}, node.id)
+        pin_btn = Components.PillBadge{
+            text = pinned and "In Quick Controls" or "Pin to QC",
+            filled = pinned,
+            font_size = 10,
+            pad_v = 3,
+            pad_h = 9,
+            on_tap = function()
+                plugin:toggleQcTile(node.id)
+                shell:rebuild(true)
+                Refresh:fast(shell, shell.dimen)
+            end,
+        }
+    end
+
+    local avail_h = math.max(Theme:s(140), (content_h or Theme:s(460)) - Theme:s(96))
+    local per_page = math.max(3, math.floor(avail_h / Theme:s(46)))
+    local total_pages = math.max(1, math.ceil(math.max(1, #items) / per_page))
+    local cur_page = math.max(1, math.min(total_pages, shell.customizer_page or 1))
+    shell.customizer_page = cur_page
+
+    local list_group = VerticalGroup:new{ align = "left" }
+    if #items == 0 then
+        table.insert(list_group, make_setting_row(
+            row_inner_w,
+            "Open in KOReader Menu",
+            "No direct options exposed for this plugin",
+            "Menu",
+            false,
+            function()
+                Actions:execute("classic_menu", { plugin = plugin, shell = shell })
+            end,
+            true
+        ))
+    else
+        local s_idx = (cur_page - 1) * per_page + 1
+        local e_idx = math.min(#items, s_idx + per_page - 1)
+        for idx = s_idx, e_idx do
+            local entry = items[idx]
+            local sub = entry.has_submenu and "Submenu" or (entry.checked ~= nil and "Toggle" or "Plugin Action")
+            local pill
+            if not entry.enabled then
+                pill = "Disabled"
+            elseif entry.checked ~= nil then
+                pill = entry.checked and "ON" or "OFF"
+            elseif entry.has_submenu and not entry.callback then
+                pill = "Open >"
+            else
+                pill = "Run"
+            end
+            table.insert(list_group, make_setting_row(
+                row_inner_w,
+                entry.title,
+                sub,
+                pill,
+                entry.checked == true,
+                function()
+                    if not entry.enabled then
+                        return
+                    end
+                    if entry.callback then
+                        pcall(entry.callback, entry.menu_ref)
+                        if shell.settings_subview == "plugin_detail" then
+                            shell:rebuild(true)
+                            Refresh:fast(shell, shell.dimen)
+                        end
+                    elseif entry.has_submenu then
+                        shell:openPluginDetail(entry)
+                    end
+                end,
+                entry.checked == nil and not entry.has_submenu
+            ))
+            if idx < e_idx then
+                table.insert(list_group, LineWidget:new{
+                    dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) },
+                    background = Theme.border_light,
+                })
+            end
+        end
+    end
+
+    local side_w = math.floor(inner_w * 0.28)
+    local footer_h = Theme:s(34)
+    local pager = HorizontalGroup:new{
+        align = "center",
+        LeftContainer:new{
+            dimen = Geom:new{ w = side_w, h = footer_h },
+            Components.PillBadge{
+                text = "< Prev",
+                muted = (cur_page <= 1),
+                font_size = 11,
+                pad_v = 3,
+                pad_h = 10,
+                on_tap = function()
+                    if cur_page > 1 then
+                        shell.customizer_page = cur_page - 1
+                        shell:rebuild()
+                    end
+                end,
+            },
+        },
+        CenterContainer:new{
+            dimen = Geom:new{ w = inner_w - side_w * 2, h = footer_h },
+            TextWidget:new{
+                text = string.format("Page %d of %d", cur_page, total_pages),
+                face = Theme:small(11),
+                fgcolor = Theme.ink_secondary,
+            },
+        },
+        RightContainer:new{
+            dimen = Geom:new{ w = side_w, h = footer_h },
+            Components.PillBadge{
+                text = "Next >",
+                muted = (cur_page >= total_pages),
+                font_size = 11,
+                pad_v = 3,
+                pad_h = 10,
+                on_tap = function()
+                    if cur_page < total_pages then
+                        shell.customizer_page = cur_page + 1
+                        shell:rebuild()
+                    end
+                end,
+            },
+        },
+    }
+
+    return FrameContainer:new{
+        bordersize = 0,
+        padding_top = Theme:s(8),
+        padding_left = pad_x,
+        padding_right = pad_x,
+        padding_bottom = Theme:s(6),
+        background = Theme.paper,
+        VerticalGroup:new{
+            align = "left",
+            subview_toolbar(inner_w, node.subtitle or "Tap item to run, toggle, or open submenu", pin_btn),
+            VerticalSpan:new{ width = Theme:s(6) },
+            Components.CardFrame{ padding = 0, child = list_group },
+            VerticalSpan:new{ width = Theme:s(8) },
+            pager,
+        },
+    }
+end
+
 function SettingsView.build(shell, content_w, content_h)
     if shell.settings_subview == "nav" or shell.settings_subview == "qc" then
         return build_customizer_subview(shell, content_w, content_h, shell.settings_subview)
@@ -1544,6 +1877,10 @@ function SettingsView.build(shell, content_w, content_h)
         return build_device_subview(shell, content_w, content_h)
     elseif shell.settings_subview == "koreader" then
         return build_koreader_builtins_subview(shell, content_w, content_h)
+    elseif shell.settings_subview == "plugins" then
+        return build_plugins_subview(shell, content_w, content_h)
+    elseif shell.settings_subview == "plugin_detail" then
+        return build_plugin_detail_subview(shell, content_w, content_h)
     end
 
     local plugin = shell.plugin
@@ -1554,6 +1891,7 @@ function SettingsView.build(shell, content_w, content_h)
 
     local nav_count = type(settings.nav_items) == "table" and #settings.nav_items or 4
     local qc_count = type(settings.qc_tiles) == "table" and #settings.qc_tiles or 6
+    local discovered_plugins = Actions:discoverInstalledPlugins(plugin)
 
     local hub_rows = {
         {
@@ -1567,6 +1905,12 @@ function SettingsView.build(shell, content_w, content_h)
             string.format("%s · %s · Cover %s", (settings.default_library_view == "list") and "List" or "Grid", settings.grid_preset or "3x2", (settings.cover_fit == "fill") and "Fill" or "Fit"),
             "Open >", false,
             function() shell:openSettingsSubview("library_cfg") end,
+        },
+        {
+            "Installed Plugins (.koplugin)",
+            "Storefront & all active KOReader plugins",
+            string.format("%d found >", #discovered_plugins), (#discovered_plugins > 0),
+            function() shell:openSettingsSubview("plugins") end,
         },
         {
             "OPDS Book Catalog",

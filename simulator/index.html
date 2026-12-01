@@ -149,6 +149,8 @@
       const SUBVIEW_TITLES = {
         home_cfg: "Home & Widgets",
         library_cfg: "Library & Covers",
+        plugins: "Installed Plugins",
+        plugin_detail: "Plugin Options",
         opds: "OPDS Book Catalog",
         appearance: "Fonts & Wallpapers",
         focus_cfg: "Focus, Power & Sleep",
@@ -196,6 +198,130 @@
         }
       ];
 
+      const INSTALLED_KOPLUGINS = [
+        {
+          id: "ko_menu:storefront",
+          label: "Storefront",
+          qcLabel: "Storefront",
+          title: "Storefront",
+          subtitle: ".koplugin · App & Plugin Store",
+          isKoplugin: true,
+          kind: "koplugin",
+          nav: true,
+          qc: true,
+          modalDesc: "Storefront launched cleanly on top of AeraOS! Browse and install community KOReader plugins directly over Wi-Fi."
+        },
+        {
+          id: "ko_menu:wallabag",
+          label: "Wallabag",
+          qcLabel: "Wallabag",
+          title: "Wallabag",
+          subtitle: ".koplugin · Read-it-later articles",
+          isKoplugin: true,
+          kind: "koplugin",
+          nav: true,
+          qc: true,
+          items: [
+            { id: "wb_sync", title: "Retrieve Articles Now", sub: "Download unread queue as EPUBs", pill: "Run" },
+            { id: "wb_auto", title: "Auto Sync on Wi-Fi", sub: "Background queue check", toggleKey: "wallabagAutoSync" },
+            { id: "wb_srv", title: "Server & Credentials", sub: "Submenu", items: [
+              { id: "wb_test", title: "Test Server Connection", sub: "Verify API token", pill: "Run" },
+              { id: "wb_del", title: "Delete Read Articles", sub: "Cleanup synced EPUBs", toggleKey: "wallabagDeleteRead" }
+            ]}
+          ]
+        },
+        {
+          id: "ko_menu:anki",
+          label: "Anki Cards",
+          qcLabel: "Anki Sync",
+          title: "Anki Flashcards",
+          subtitle: ".koplugin · Vocabulary export",
+          isKoplugin: true,
+          kind: "koplugin",
+          nav: true,
+          qc: true,
+          items: [
+            { id: "anki_exp", title: "Export Vocab to Anki", sub: "Push new highlights to deck", pill: "Run" },
+            { id: "anki_hint", title: "Include Context Sentence", sub: "Attach book quote to card back", toggleKey: "ankiShowHint" }
+          ]
+        },
+        {
+          id: "ko_menu:ssh",
+          label: "SSH",
+          qcLabel: "SSH Server",
+          title: "SSH Server",
+          subtitle: ".koplugin · Wireless file transfer",
+          isKoplugin: true,
+          kind: "koplugin",
+          nav: false,
+          qc: true,
+          items: [
+            { id: "ssh_toggle", title: "SSH Daemon Running", sub: "Listen on port 2222 over Wi-Fi", toggleKey: "sshRunning" },
+            { id: "ssh_pw", title: "Allow Passwordless Login", sub: "Local trusted subnet", toggleKey: "sshPasswordless" }
+          ]
+        },
+        {
+          id: "ko_menu:statistics",
+          label: "Stats",
+          qcLabel: "Statistics",
+          title: "Reading Statistics",
+          subtitle: ".koplugin · v2.1 · Calendar & speed",
+          isKoplugin: true,
+          kind: "koplugin",
+          nav: true,
+          qc: true,
+          modalDesc: "Opened KOReader Statistics (.koplugin) overlay above AeraOS."
+        },
+        {
+          id: "ko_menu:kosync",
+          label: "KOSync",
+          qcLabel: "KOSync",
+          title: "Progress Sync (KOSync)",
+          subtitle: ".koplugin · Cloud position sync",
+          isKoplugin: true,
+          kind: "koplugin",
+          nav: true,
+          qc: true,
+          modalDesc: "Synced current reading progress cleanly via KOSync."
+        },
+        {
+          id: "ko_menu:vocabbuilder",
+          label: "Vocab",
+          qcLabel: "Vocab Builder",
+          title: "Vocabulary Builder",
+          subtitle: ".koplugin · Saved words & review",
+          isKoplugin: true,
+          kind: "koplugin",
+          nav: true,
+          qc: true,
+          modalDesc: "Opened KOReader Vocabulary Builder (.koplugin)."
+        },
+        {
+          id: "ko_menu:calibre",
+          label: "Calibre",
+          qcLabel: "Calibre Wireless",
+          title: "Calibre Wireless",
+          subtitle: ".koplugin · Companion library server",
+          isKoplugin: true,
+          kind: "koplugin",
+          nav: false,
+          qc: true,
+          modalDesc: "Connected to Calibre Wireless Device server."
+        },
+        {
+          id: "ko_menu:file_searcher",
+          label: "KOReader Search",
+          qcLabel: "KOReader Search",
+          title: "File Search Dialog",
+          subtitle: "KOReader · Search paths & metadata",
+          isKoplugin: false,
+          kind: "koplugin",
+          nav: false,
+          qc: true,
+          modalDesc: "Opened classic KOReader File Search tool."
+        }
+      ];
+
       const ACTIONS_CATALOG = [
         { id: "home", label: "Home", qcLabel: "Home", subtitle: "Dashboard", kind: "tab", nav: true, qc: true },
         { id: "library", label: "Library", qcLabel: "Library", subtitle: "Bookshelf", kind: "tab", nav: true, qc: true },
@@ -203,6 +329,7 @@
         { id: "settings", label: "Settings", qcLabel: "Settings", subtitle: "AeraOS Config", kind: "tab", nav: true, qc: true },
         { id: "device_info", label: "Device", qcLabel: "Device Info", subtitle: "Hardware Specs", kind: "aeraos", nav: true, qc: true },
         { id: "ko_builtins", label: "KOReader", qcLabel: "KOReader Tools", subtitle: "Built-in Options", kind: "aeraos", nav: true, qc: true },
+        { id: "plugins", label: "Plugins", qcLabel: "All Plugins", subtitle: ".koplugin Hub", kind: "aeraos", nav: true, qc: true },
         { id: "appearance", label: "Theme", qcLabel: "Fonts & Paper", subtitle: "Appearance", kind: "aeraos", nav: true, qc: true },
         { id: "aera_opds", label: "OPDS", qcLabel: "OPDS Catalog", subtitle: "Download EPUBs", kind: "aeraos", nav: true, qc: true },
         { id: "bt_menu", label: "BT Audio", qcLabel: "BT & Audio", subtitle: "Turners & TTS", kind: "aeraos", nav: true, qc: true },
@@ -234,7 +361,8 @@
         { id: "ko_opds", label: "OPDS", qcLabel: "OPDS Catalog", subtitle: "Online Books", kind: "koplugin", event: "ShowOPDS", nav: true, qc: true },
         { id: "ko_calibre", label: "Calibre", qcLabel: "Calibre Sync", subtitle: "Wireless Device", kind: "koplugin", event: "ShowCalibre", nav: false, qc: true },
         { id: "ko_network", label: "Net Menu", qcLabel: "Network Info", subtitle: "Wi-Fi Settings", kind: "koplugin", event: "ShowNetworkSettings", nav: false, qc: true },
-        { id: "ko_restart", label: "Restart", qcLabel: "Restart", subtitle: "Restart KOReader", kind: "koplugin", event: "RestartKOReader", nav: false, qc: true }
+        { id: "ko_restart", label: "Restart", qcLabel: "Restart", subtitle: "Restart KOReader", kind: "koplugin", event: "RestartKOReader", nav: false, qc: true },
+        ...INSTALLED_KOPLUGINS
       ];
 
       const KOREADER_BUILTINS = [
@@ -281,6 +409,10 @@
         opdsCatalogId: "standard",
         opdsPage: 1,
         downloadedOpdsIds: [],
+        pluginsFilter: "all",
+        pluginsPage: 1,
+        pluginDetailStack: [],
+        pluginToggles: { wallabagAutoSync: true, wallabagDeleteRead: false, ankiShowHint: true, sshRunning: false, sshPasswordless: false },
         returnTab: "home",
         navHistory: [],
         returnFromReaderSnapshot: null,
@@ -403,6 +535,7 @@
           activeTab: state.activeTab,
           settingsSubview: state.settingsSubview,
           subviewPage: state.subviewPage,
+          pluginDetailStack: [...(state.pluginDetailStack || [])],
           returnTab: state.returnTab,
           folder: state.library.currentFolder,
           libPage: state.library.page
@@ -413,6 +546,7 @@
         const snap = captureSnapshot();
         const top = state.navHistory[state.navHistory.length - 1];
         if (top && top.activeTab === snap.activeTab && top.settingsSubview === snap.settingsSubview
+            && (top.pluginDetailStack || []).length === (snap.pluginDetailStack || []).length
             && top.folder === snap.folder && top.libPage === snap.libPage) {
           return;
         }
@@ -426,6 +560,7 @@
         state.activeTab = prev.activeTab || "home";
         state.settingsSubview = prev.settingsSubview || null;
         state.subviewPage = prev.subviewPage || 1;
+        state.pluginDetailStack = prev.pluginDetailStack ? [...prev.pluginDetailStack] : [];
         state.library.currentFolder = prev.folder || "root";
         state.library.page = prev.libPage || 1;
         render("ui", `AeraOSShell:goBack() -> ${state.activeTab}`);
@@ -437,6 +572,7 @@
         if (target === "settings") target = "home";
         state.activeTab = target;
         state.settingsSubview = null;
+        state.pluginDetailStack = [];
         state.subviewPage = 1;
         state.navHistory = [];
         render("ui", `AeraOSShell:exitSettings() -> ${target}`);
@@ -699,10 +835,25 @@
         `;
       }
 
+      function getActivePluginNode() {
+        const stack = state.pluginDetailStack || [];
+        if (stack.length === 0) return null;
+        let node = INSTALLED_KOPLUGINS.find(p => p.id === stack[0]);
+        for (let i = 1; i < stack.length && node && node.items; i++) {
+          node = node.items.find(it => it.id === stack[i]);
+        }
+        return node || null;
+      }
+
       function renderHeader(p) {
         let title = ({ home: "AeraOS", library: "Library", settings: "AeraOS Settings" })[state.activeTab] || "AeraOS";
-        if (state.activeTab === "settings" && state.settingsSubview && SUBVIEW_TITLES[state.settingsSubview]) {
-          title = SUBVIEW_TITLES[state.settingsSubview];
+        if (state.activeTab === "settings" && state.settingsSubview) {
+          if (state.settingsSubview === "plugin_detail") {
+            const pNode = getActivePluginNode();
+            title = (pNode && pNode.title) || SUBVIEW_TITLES.plugin_detail;
+          } else if (SUBVIEW_TITLES[state.settingsSubview]) {
+            title = SUBVIEW_TITLES[state.settingsSubview];
+          }
         }
 
         const parts = [];
@@ -1209,12 +1360,77 @@
         return `
           <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
             <div class="space-y-2.5">
-              ${subviewToolbarHtml(p, "Launch built-in KOReader tools & system dialogs")}
+              ${subviewToolbarHtml(p, "Built-in KOReader tools & system dialogs", `<button data-action="open-subview:plugins" class="px-2.5 py-0.5 rounded-full text-xs font-semibold" style="background:${p.ink}; color:${p.paper};">Installed .koplugin ›</button>`)}
               <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
                 ${slice.map(item => settingsRowHtml(p, `data-nav-action="${item.id}"`, item.title, item.sub, item.pill, false, true)).join("")}
               </div>
             </div>
             ${pagerHtml(p, state.subviewPage, totalPages)}
+          </div>
+        `;
+      }
+
+      function renderPluginsSubview(p) {
+        const filtered = INSTALLED_KOPLUGINS.filter((item) => {
+          if (state.pluginsFilter === "koplugin") return !!item.isKoplugin;
+          if (state.pluginsFilter === "tools") return !item.isKoplugin;
+          return true;
+        });
+        const perPage = state.landscape ? 4 : 7;
+        const totalPages = Math.max(1, Math.ceil(Math.max(1, filtered.length) / perPage));
+        state.pluginsPage = Math.max(1, Math.min(totalPages, state.pluginsPage));
+        const slice = filtered.slice((state.pluginsPage - 1) * perPage, state.pluginsPage * perPage);
+
+        return `
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2">
+              ${subviewToolbarHtml(p, "Launch Storefront & installed .koplugin tools", `<button data-action="rescan-plugins" class="px-2.5 py-0.5 rounded-full border text-xs" style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">Rescan</button>`)}
+              <div class="flex items-center gap-1.5">
+                ${[{ id: "all", label: "All" }, { id: "koplugin", label: ".koplugin" }, { id: "tools", label: "KOReader" }].map(f => `
+                  <button data-plugin-filter="${f.id}" class="px-2.5 py-0.5 rounded-full border text-xs font-medium"
+                          style="border-color:${p.ink}; background:${state.pluginsFilter === f.id ? p.ink : p.paper}; color:${state.pluginsFilter === f.id ? p.paper : p.ink};">
+                    ${f.label}
+                  </button>
+                `).join("")}
+              </div>
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${slice.map(entry => {
+                  const pill = entry.items ? "Menu ›" : "Open";
+                  return settingsRowHtml(p, `data-nav-action="${entry.id}"`, entry.title, entry.subtitle, pill, !!entry.isKoplugin, !entry.isKoplugin);
+                }).join("")}
+              </div>
+            </div>
+            <div class="shrink-0 flex items-center justify-between pt-1">
+              <button data-action="plugins-prev" class="px-3 py-0.5 rounded-full border text-xs font-medium ${state.pluginsPage <= 1 ? 'opacity-40' : ''}"
+                      style="border-color:${p.ink}; color:${p.ink};">‹ Prev</button>
+              <span class="text-xs font-mono" style="color:${p.secondary};">Page ${state.pluginsPage} of ${totalPages} (${filtered.length})</span>
+              <button data-action="plugins-next" class="px-3 py-0.5 rounded-full border text-xs font-medium ${state.pluginsPage >= totalPages ? 'opacity-40' : ''}"
+                      style="border-color:${p.ink}; color:${p.ink};">Next ›</button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderPluginDetailSubview(p) {
+        const node = getActivePluginNode();
+        const rootId = (state.pluginDetailStack || [])[0];
+        const isPinned = rootId && state.settings.qcTiles.includes(rootId);
+        const items = (node && node.items) || [];
+
+        return `
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              ${subviewToolbarHtml(p, (node && node.subtitle) || "Tap item to run, toggle, or open submenu", rootId ? `<button data-pin-qc="${rootId}" class="px-2.5 py-0.5 rounded-full border text-xs font-medium" style="border-color:${p.ink}; background:${isPinned ? p.ink : p.subtle}; color:${isPinned ? p.paper : p.ink};">${isPinned ? "In Quick Controls" : "Pin to QC"}</button>` : "")}
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${items.map(it => {
+                  const isToggle = !!it.toggleKey;
+                  const toggleOn = isToggle && !!state.pluginToggles[it.toggleKey];
+                  const pill = isToggle ? (toggleOn ? "ON" : "OFF") : (it.items ? "Open ›" : (it.pill || "Run"));
+                  return settingsRowHtml(p, `data-plugin-item="${it.id}"`, it.title, it.sub, pill, toggleOn, !isToggle && !it.items);
+                }).join("")}
+              </div>
+            </div>
+            ${pagerHtml(p, 1, 1)}
           </div>
         `;
       }
@@ -1412,10 +1628,13 @@
         if (state.settingsSubview === "backup_cfg") return renderBackupSubview(p);
         if (state.settingsSubview === "device") return renderDeviceSubview(p);
         if (state.settingsSubview === "koreader") return renderKoReaderBuiltinsSubview(p);
+        if (state.settingsSubview === "plugins") return renderPluginsSubview(p);
+        if (state.settingsSubview === "plugin_detail") return renderPluginDetailSubview(p);
 
         const hubRows = [
           settingsRowHtml(p, 'data-action="open-subview:home_cfg"', "Home & Widgets", `Preset: ${HOME_PRESET_LABELS[state.settings.homePreset]} · Strip: ${STRIP_SOURCE_LABELS[state.settings.stripSource]}`, "Open ›", false),
           settingsRowHtml(p, 'data-action="open-subview:library_cfg"', "Library & Covers", `${state.settings.defaultLibraryView === "list" ? "List" : "Grid"} · ${state.settings.gridPreset} · Cover ${state.settings.coverFit === "fill" ? "Fill" : "Fit"}`, "Open ›", false),
+          settingsRowHtml(p, 'data-action="open-subview:plugins"', "Installed Plugins (.koplugin)", "Storefront & all active KOReader plugins", `${INSTALLED_KOPLUGINS.length} found ›`, true),
           settingsRowHtml(p, 'data-action="open-subview:opds"', "OPDS Book Catalog", "Browse & download EPUBs to Library", "Browse ›", false),
           settingsRowHtml(p, 'data-action="open-subview:appearance"', "Appearance: Fonts & Wallpapers", `${UI_FONT_LABELS[state.settings.uiFont]} · ${WALLPAPER_LABELS[state.settings.wallpaper]}`, "Open ›", false),
           settingsRowHtml(p, 'data-action="open-subview:focus_cfg"', "Focus, Power & Sleep", "Incognito, Lockdown, Auto-Sleep & Wi-Fi timers", (state.settings.incognitoMode || state.settings.lockdownMode) ? "Active ›" : "Open ›", (state.settings.incognitoMode || state.settings.lockdownMode)),
@@ -1981,8 +2200,8 @@
           }
           return;
         }
-        if (id === "device_info" || id === "ko_builtins" || id === "appearance" || id === "aera_opds" || id === "bt_menu") {
-          const map = { device_info: "device", ko_builtins: "koreader", appearance: "appearance", aera_opds: "opds", bt_menu: "bluetooth_cfg" };
+        if (id === "device_info" || id === "ko_builtins" || id === "plugins" || id === "appearance" || id === "aera_opds" || id === "bt_menu") {
+          const map = { device_info: "device", ko_builtins: "koreader", plugins: "plugins", appearance: "appearance", aera_opds: "opds", bt_menu: "bluetooth_cfg" };
           state.quickControlsOpen = false;
           state.readingBookId = null;
           state.readerOverlayOpen = false;
@@ -1994,6 +2213,7 @@
           }
           state.activeTab = "settings";
           state.settingsSubview = map[id];
+          state.pluginDetailStack = [];
           state.subviewPage = 1;
           render("ui", `SettingsView:open("${state.settingsSubview}")`);
           return;
@@ -2112,10 +2332,26 @@
         }
         if (def && def.kind === "koplugin") {
           state.quickControlsOpen = false;
+          if (def.items) {
+            state.readingBookId = null;
+            state.readerOverlayOpen = false;
+            if (fromNav) {
+              if (state.activeTab !== "settings") state.returnTab = state.activeTab;
+              state.navHistory = [];
+            } else {
+              pushHistory();
+            }
+            state.activeTab = "settings";
+            state.settingsSubview = "plugin_detail";
+            state.pluginDetailStack = [def.id];
+            state.subviewPage = 1;
+            render("ui", `PaperOSShell:openPluginDetail("${def.id}")`);
+            return;
+          }
           state.modalAction = {
-            kind: `${def.subtitle} · Event: ${def.event}`,
-            title: def.qcLabel || def.label,
-            desc: `Executed via Dispatcher / UIManager:sendEvent(Event:new("${def.event}")) inside KOReader.`
+            kind: def.subtitle || ".koplugin",
+            title: def.title || def.qcLabel || def.label,
+            desc: def.modalDesc || `Executed via Dispatcher / UIManager:sendEvent(Event:new("${def.event || def.id}")) inside KOReader.`
           };
           render("ui", `Actions:execute("${id}")`);
           return;
@@ -2140,7 +2376,7 @@
           suppressNextClick = false;
           return;
         }
-        const target = e.target.closest("[data-nav-action],[data-action],[data-open-book],[data-open-folder],[data-filter],[data-setting],[data-qc],[data-slider],[data-preset],[data-move],[data-toggle-item],[data-bm-action],[data-bm-status],[data-hud-tab],[data-goto-page],[data-remove-mark],[data-rate-book],[data-opds-cat],[data-opds-dl],[data-bt-dev],[data-kb-key],[data-corner]");
+        const target = e.target.closest("[data-nav-action],[data-action],[data-open-book],[data-open-folder],[data-filter],[data-setting],[data-qc],[data-slider],[data-preset],[data-move],[data-toggle-item],[data-bm-action],[data-bm-status],[data-hud-tab],[data-goto-page],[data-remove-mark],[data-rate-book],[data-opds-cat],[data-opds-dl],[data-bt-dev],[data-kb-key],[data-corner],[data-plugin-filter],[data-plugin-item],[data-pin-qc]");
         if (!target) return;
 
         if (target.dataset.action === "close-controls-backdrop") {
@@ -2196,6 +2432,46 @@
               if (!book.bookmarks.includes(book.currentPage)) book.bookmarks.push(book.currentPage);
               render("fast", `ReaderGesture:Bookmark(${book.currentPage})`);
             }
+          }
+          return;
+        }
+
+        if (target.dataset.pluginFilter) {
+          state.pluginsFilter = target.dataset.pluginFilter;
+          state.pluginsPage = 1;
+          render("ui", `Plugins:filter("${state.pluginsFilter}")`);
+          return;
+        }
+
+        if (target.dataset.pinQc) {
+          const id = target.dataset.pinQc;
+          const idx = state.settings.qcTiles.indexOf(id);
+          if (idx >= 0) state.settings.qcTiles.splice(idx, 1);
+          else state.settings.qcTiles.push(id);
+          render("fast", `PluginDetail:pinQC("${id}")`);
+          return;
+        }
+
+        if (target.dataset.pluginItem) {
+          const itemId = target.dataset.pluginItem;
+          const node = getActivePluginNode();
+          const it = node && node.items && node.items.find(x => x.id === itemId);
+          if (!it) return;
+          if (it.toggleKey) {
+            state.pluginToggles[it.toggleKey] = !state.pluginToggles[it.toggleKey];
+            render("fast", `PluginOption:toggle("${it.title}")`);
+          } else if (it.items) {
+            pushHistory();
+            state.pluginDetailStack = [...state.pluginDetailStack, it.id];
+            state.subviewPage = 1;
+            render("ui", `PaperOSShell:openPluginDetail("${it.title}")`);
+          } else {
+            state.modalAction = {
+              kind: `${node.title} · .koplugin`,
+              title: it.title,
+              desc: `Executed plugin action "${it.title}" cleanly inside AeraOS.`
+            };
+            render("ui", `PluginAction:run("${it.title}")`);
           }
           return;
         }
@@ -2571,6 +2847,15 @@
         } else if (act === "subview-next") {
           state.subviewPage += 1;
           render("ui", "SettingsView:nextPage()");
+        } else if (act === "rescan-plugins") {
+          state.pluginsPage = 1;
+          render("fast", "Actions:discoverInstalledPlugins(true)");
+        } else if (act === "plugins-prev") {
+          state.pluginsPage = Math.max(1, state.pluginsPage - 1);
+          render("ui", "Plugins:prevPage()");
+        } else if (act === "plugins-next") {
+          state.pluginsPage += 1;
+          render("ui", "Plugins:nextPage()");
         } else if (act === "reset-nav") {
           state.settings.navItems = [...DEFAULT_NAV_ITEMS];
           render("fast", "AeraOS:resetNavItems()");

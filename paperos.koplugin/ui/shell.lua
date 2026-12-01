@@ -43,10 +43,20 @@ local SUBVIEW_TITLES = {
     backup_cfg = "Backup & Restore",
     device = "Device Properties",
     koreader = "KOReader Built-ins",
+    plugins = "Installed Plugins",
+    plugin_detail = "Plugin Options",
     nav = "Customize Nav Bar",
     qc = "Customize Controls",
     general = "General & E-Ink",
 }
+
+local function is_shell_topmost(self)
+    if UIManager and UIManager.getTopmostVisibleWidget then
+        local top = UIManager:getTopmostVisibleWidget()
+        return top == nil or top == self
+    end
+    return true
+end
 
 function PaperOSShell:init()
     self.library_state = {
@@ -60,6 +70,9 @@ function PaperOSShell:init()
     }
     self.opds_catalog_id = "standard"
     self.opds_page = 1
+    self.plugins_filter = "all"
+    self.plugins_page = 1
+    self.plugin_detail_node = nil
     self.nav_history = {}
     self.return_tab = "home"
 
@@ -67,6 +80,7 @@ function PaperOSShell:init()
         self.active_tab = self.restore_state.active_tab or self.active_tab
         self.settings_subview = self.restore_state.settings_subview
         self.customizer_page = self.restore_state.customizer_page or 1
+        self.plugin_detail_node = self.restore_state.plugin_detail_node
         self.return_tab = self.restore_state.return_tab or self.return_tab
         self.library_state.current_dir = self.restore_state.library_dir
         self.library_state.page = self.restore_state.library_page or 1
@@ -103,6 +117,7 @@ function PaperOSShell:captureSnapshot()
             active_tab = s.active_tab,
             settings_subview = s.settings_subview,
             customizer_page = s.customizer_page,
+            plugin_detail_node = s.plugin_detail_node,
             library_dir = s.library_dir,
             library_page = s.library_page,
         })
@@ -111,6 +126,7 @@ function PaperOSShell:captureSnapshot()
         active_tab = self.active_tab,
         settings_subview = self.settings_subview,
         customizer_page = self.customizer_page,
+        plugin_detail_node = self.plugin_detail_node,
         return_tab = self.return_tab,
         library_dir = self.library_state and self.library_state.current_dir or nil,
         library_page = self.library_state and self.library_state.page or 1,
@@ -123,12 +139,14 @@ function PaperOSShell:pushHistory()
         active_tab = self.active_tab,
         settings_subview = self.settings_subview,
         customizer_page = self.customizer_page,
+        plugin_detail_node = self.plugin_detail_node,
         library_dir = self.library_state and self.library_state.current_dir or nil,
         library_page = self.library_state and self.library_state.page or 1,
     }
     local top = self.nav_history[#self.nav_history]
     if top and top.active_tab == snap.active_tab
         and top.settings_subview == snap.settings_subview
+        and top.plugin_detail_node == snap.plugin_detail_node
         and top.library_dir == snap.library_dir
         and top.library_page == snap.library_page then
         return
@@ -147,6 +165,7 @@ function PaperOSShell:goBack()
     self.active_tab = prev.active_tab or "home"
     self.settings_subview = prev.settings_subview
     self.customizer_page = prev.customizer_page or 1
+    self.plugin_detail_node = prev.plugin_detail_node
     if self.library_state then
         self.library_state.current_dir = prev.library_dir
         self.library_state.page = prev.library_page or 1
@@ -162,6 +181,7 @@ function PaperOSShell:exitSettings()
     end
     self.active_tab = target
     self.settings_subview = nil
+    self.plugin_detail_node = nil
     self.nav_history = {}
     self:rebuild()
 end
@@ -172,7 +192,7 @@ function PaperOSShell:getNavItems()
     local items = {}
     for _, id in ipairs(raw_ids) do
         if not (settings.lockdown_mode and id == "settings") then
-            local def = Actions:get(id, settings.custom_koplugin_actions)
+            local def = Actions:get(id, settings.custom_koplugin_actions, self.plugin)
             if def then
                 table.insert(items, { id = def.id, label = def.label })
             end
@@ -242,8 +262,12 @@ function PaperOSShell:rebuild(skip_refresh)
     local content_h = math.max(Theme:s(200), sh - header_h - tabbar_h)
 
     local header_title = TAB_TITLES[self.active_tab] or "AeraOS"
-    if self.active_tab == "settings" and self.settings_subview and SUBVIEW_TITLES[self.settings_subview] then
-        header_title = SUBVIEW_TITLES[self.settings_subview]
+    if self.active_tab == "settings" and self.settings_subview then
+        if self.settings_subview == "plugin_detail" and self.plugin_detail_node and self.plugin_detail_node.title then
+            header_title = self.plugin_detail_node.title
+        elseif SUBVIEW_TITLES[self.settings_subview] then
+            header_title = SUBVIEW_TITLES[self.settings_subview]
+        end
     end
 
     local has_history = (#self.nav_history > 0)
@@ -295,9 +319,10 @@ function PaperOSShell:rebuild(skip_refresh)
                         Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
                     end,
                 })
-                if action_id ~= "home" and action_id ~= "library" and action_id ~= "settings"
+                if self.active_tab ~= "settings"
+                    and action_id ~= "home" and action_id ~= "library" and action_id ~= "settings"
                     and action_id ~= "controls" and action_id ~= "resume" and action_id ~= "classic"
-                    and action_id ~= "return_kindle"
+                    and action_id ~= "return_kindle" and action_id ~= "plugins"
                     and action_id ~= "device_info" and action_id ~= "ko_builtins" and action_id ~= "appearance"
                     and action_id ~= "aera_opds" and action_id ~= "bt_menu" then
                     if refresh_mode == "full" then
@@ -340,6 +365,7 @@ function PaperOSShell:switchTab(tab_id, opts)
         end
         self.active_tab = tab_id
         self.settings_subview = nil
+        self.plugin_detail_node = nil
         self:rebuild()
     end
 end
@@ -356,6 +382,26 @@ function PaperOSShell:openSettingsSubview(subview_id, opts)
     end
     self.active_tab = "settings"
     self.settings_subview = subview_id
+    if subview_id ~= "plugin_detail" then
+        self.plugin_detail_node = nil
+    end
+    self.customizer_page = 1
+    self:rebuild()
+end
+
+function PaperOSShell:openPluginDetail(node, opts)
+    opts = opts or {}
+    if opts.from_nav then
+        if self.active_tab ~= "settings" then
+            self.return_tab = self.active_tab
+        end
+        self.nav_history = {}
+    else
+        self:pushHistory()
+    end
+    self.active_tab = "settings"
+    self.settings_subview = "plugin_detail"
+    self.plugin_detail_node = node
     self.customizer_page = 1
     self:rebuild()
 end
@@ -386,6 +432,9 @@ function PaperOSShell:onLibraryPrevPage()
 end
 
 function PaperOSShell:onNextPage()
+    if not is_shell_topmost(self) then
+        return false
+    end
     local mode = self.plugin and self.plugin.settings and self.plugin.settings.gesture_hw_keys or "page_turn"
     if mode == "inverted" then
         return self:onLibraryPrevPage()
@@ -401,6 +450,9 @@ function PaperOSShell:onNextPage()
 end
 
 function PaperOSShell:onPrevPage()
+    if not is_shell_topmost(self) then
+        return false
+    end
     local mode = self.plugin and self.plugin.settings and self.plugin.settings.gesture_hw_keys or "page_turn"
     if mode == "inverted" then
         return self:onLibraryNextPage()
@@ -416,6 +468,9 @@ function PaperOSShell:onPrevPage()
 end
 
 function PaperOSShell:onCloseShell()
+    if not is_shell_topmost(self) then
+        return false
+    end
     if self:goBack() then
         return true
     end
