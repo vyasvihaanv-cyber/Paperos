@@ -24,10 +24,16 @@
 
 > **Note:** Disable conflicting full-UI plugins such as *ZenOS* or *Project: Title* in KOReader's **Plugin management** before enabling AeraOS.
 
-1. Download or locate **`dist/paperos.koplugin.zip`** and extract it so you have a folder named **`paperos.koplugin`**.
+### Option A: Install via KOReader Storefront / App Store
+1. Open KOReader → **Tools → Storefront** (or **App Store**).
+2. Search for **`AeraOS`** or **`Paperos`** (once the catalog refreshes), tap **Install**, and restart KOReader.
+3. **Or install immediately from URL:** tap Storefront's **Settings (gear) → Install plugin from URL** and enter `https://github.com/vyasvihaanv-cyber/Paperos` (owner `vyasvihaanv-cyber`, repo `Paperos`).
+
+### Option B: Manual Installation
+1. Download **`paperos.koplugin.zip`** from the [Releases](https://github.com/vyasvihaanv-cyber/Paperos/releases) page (or locate `dist/paperos.koplugin.zip`) and extract it so you have a folder named **`paperos.koplugin`**.
 2. Copy the **`paperos.koplugin`** folder into your device's KOReader `plugins` directory:
+   - **Kindle:** `/mnt/base-us/koreader/plugins/` (or `/mnt/us/koreader/plugins/`)
    - **Kobo:** `/mnt/onboard/.adds/koreader/plugins/`
-   - **Kindle:** `/mnt/base-us/koreader/plugins/`
    - **PocketBook:** `/mnt/ext1/applications/koreader/plugins/`
    - **Android:** `/sdcard/koreader/plugins/`
    - **Desktop (Linux/macOS/Windows):** `<koreader-config>/plugins/`
