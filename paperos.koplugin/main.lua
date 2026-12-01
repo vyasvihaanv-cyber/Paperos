@@ -408,6 +408,16 @@ function PaperOS:closeHome()
     end
 end
 
+function PaperOS:exitToStockUI()
+    self:saveSettings()
+    self:closeHome()
+    local Event = require("ui/event")
+    UIManager:broadcastEvent(Event:new("Exit"))
+    if UIManager.quit then
+        UIManager:quit()
+    end
+end
+
 function PaperOS:showQuickControls(on_close)
     local qc = QuickControls:new{
         plugin = self,

@@ -49,7 +49,7 @@ function QuickControls:buildUI()
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
 
     local settings = (self.plugin and self.plugin.settings) or {}
-    local drawer_w = math.min(sw - Theme:s(24), Theme:s(520))
+    local drawer_w = sw
     local inner_w = drawer_w - Theme:s(28)
 
     local fl = Hardware:getFrontlight()
@@ -294,25 +294,28 @@ function QuickControls:buildUI()
     end
 
     self.drawer_frame = FrameContainer:new{
-        radius = Theme:s(14),
-        bordersize = Theme:s(2),
-        color = Theme.ink,
+        radius = 0,
+        bordersize = 0,
+        padding = 0,
         background = Theme.paper,
-        padding = Theme:s(14),
-        content,
+        VerticalGroup:new{
+            align = "left",
+            FrameContainer:new{
+                bordersize = 0,
+                padding = Theme:s(14),
+                background = Theme.paper,
+                content,
+            },
+            LineWidget:new{
+                dimen = Geom:new{ w = drawer_w, h = Theme:s(2) },
+                background = Theme.ink,
+            },
+        },
     }
 
     self[1] = TopContainer:new{
         dimen = Geom:new{ w = sw, h = sh },
-        FrameContainer:new{
-            bordersize = 0,
-            padding_top = Theme:s(14),
-            padding_left = 0,
-            padding_right = 0,
-            padding_bottom = 0,
-            background = nil,
-            self.drawer_frame,
-        },
+        self.drawer_frame,
     }
 end
 

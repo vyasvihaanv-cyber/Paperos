@@ -95,6 +95,15 @@ Actions.CATALOG = {
         nav = true,
         qc = true,
     },
+    {
+        id = "return_kindle",
+        label = "Kindle UI",
+        qc_label = "Kindle UI",
+        subtitle = "Exit KOReader",
+        kind = "paperos",
+        nav = true,
+        qc = true,
+    },
 
     -- Hardware & AeraOS Quick Toggles
     {
@@ -589,6 +598,14 @@ function Actions:execute(action_id, ctx)
         end
         if plugin then
             plugin:closeHome()
+        end
+        return true, "ui"
+    elseif action_id == "return_kindle" then
+        if ctx.close_qc then
+            ctx.close_qc()
+        end
+        if plugin and plugin.exitToStockUI then
+            plugin:exitToStockUI()
         end
         return true, "ui"
     elseif action_id == "classic_menu" then

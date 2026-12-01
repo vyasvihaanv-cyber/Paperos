@@ -240,6 +240,7 @@ local Device = {
     setBluetooth = function(_, v) mock_bt_on = v end,
 }
 
+local quit_called = false
 local UIManager = {
     setDirty = function(_, widget, mode_or_fn)
         local mode = mode_or_fn
@@ -255,6 +256,9 @@ local UIManager = {
     end,
     close = function(_, w)
         if w and w.onCloseWidget then w:onCloseWidget() end
+    end,
+    quit = function()
+        quit_called = true
     end,
     nextTick = function(_, fn) fn() end,
     broadcastEvent = function(_, ev) table.insert(sent_events, ev) end,
@@ -717,6 +721,18 @@ function M.run(plugin_root)
     local ov_taps = find_tapables(overlay[1])
     assert(#ov_taps >= 12, "ReaderOverlay should have interactive scrubber & font controls")
     overlay:closeOverlay()
+
+    -- Verify Settings hub shows Return to Kindle UI (and not Open Classic KOReader) and exits to stock UI
+    local exit_plugin = PaperOS:new{ ui = { menu = { registerToMainMenu = function() end } } }
+    exit_plugin.shell:switchTab("settings", { from_nav = true })
+    exit_plugin.shell:paintTo({}, 0, 0)
+    assert(has_text(exit_plugin.shell[1], "Return to Kindle UI"), "Settings must show Return to Kindle UI button")
+    assert(not has_text(exit_plugin.shell[1], "Open Classic KOReader"), "Settings must NOT show Open Classic KOReader button")
+    quit_called = false
+    sent_events = {}
+    Actions:execute("return_kindle", { plugin = exit_plugin, shell = exit_plugin.shell })
+    assert(quit_called == true, "return_kindle / exitToStockUI must invoke UIManager:quit()")
+    assert(#sent_events > 0 and sent_events[#sent_events].name == "Exit", "exitToStockUI must broadcast Exit event")
 
     print("ALL LUA INTEGRATION TESTS PASSED")
 end

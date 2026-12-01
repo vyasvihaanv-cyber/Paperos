@@ -167,6 +167,7 @@
         { id: "appearance", label: "Theme", qcLabel: "Fonts & Paper", subtitle: "Appearance", kind: "aeraos", nav: true, qc: true },
         { id: "resume", label: "Resume", qcLabel: "Resume", subtitle: "Last Book", kind: "aeraos", nav: true, qc: true },
         { id: "classic", label: "Classic", qcLabel: "Classic UI", subtitle: "KOReader Files", kind: "aeraos", nav: true, qc: true },
+        { id: "return_kindle", label: "Kindle UI", qcLabel: "Kindle UI", subtitle: "Exit KOReader", kind: "aeraos", nav: true, qc: true },
 
         { id: "wifi", label: "Wi-Fi", qcLabel: "Wi-Fi", subtitle: "Toggle Radio", kind: "hardware", nav: true, qc: true },
         { id: "bluetooth", label: "BT", qcLabel: "Bluetooth", subtitle: "Toggle BT", kind: "hardware", nav: false, qc: true },
@@ -1227,9 +1228,9 @@
             </div>
 
             <div class="flex items-center justify-center gap-2.5 pt-1">
-              <button data-nav-action="classic" class="px-3.5 py-1.5 rounded-full text-xs border font-medium"
+              <button data-action="exit-kindle" class="px-3.5 py-1.5 rounded-full text-xs border font-medium"
                       style="border-color:${p.ink}; color:${p.ink};">
-                Open Classic KOReader
+                Return to Kindle UI
               </button>
               <button data-action="force-deghost" class="px-3.5 py-1.5 rounded-full text-xs font-semibold"
                       style="background:${p.ink}; color:${p.paper};">
@@ -1453,8 +1454,8 @@
         const nothingVisible = visibleTiles.length === 0 && !showBrightness && !showWarmth && !showPresets;
 
         return `
-          <div data-action="close-controls-backdrop" class="absolute inset-0 z-20 flex flex-col items-center pt-3 px-3" style="background:rgba(0,0,0,0.12);">
-            <div data-drawer-stop="1" class="w-full rounded-2xl border-2 p-3.5 space-y-3 shadow-xl overflow-hidden"
+          <div data-action="close-controls-backdrop" class="absolute inset-0 z-20 flex flex-col items-center" style="background:transparent;">
+            <div data-drawer-stop="1" class="w-full rounded-b-2xl border-b-2 p-3.5 space-y-3 overflow-hidden"
                  style="border-color:${p.ink}; background:${p.paper};">
               <div class="flex items-center justify-between pb-2 border-b gap-2" style="border-color:${p.borderLight};">
                 <span class="text-sm font-bold" style="color:${p.ink};">Quick Controls</span>
@@ -1735,6 +1736,17 @@
             desc: "In KOReader, this exits/overlays into the standard KOReader file browser or menu."
           };
           render("ui", id === "classic" ? "AeraOS:closeHome()" : "ReaderMenu:onShowMenu()");
+          return;
+        }
+        if (id === "return_kindle") {
+          state.quickControlsOpen = false;
+          state.readerOverlayOpen = false;
+          state.modalAction = {
+            kind: "Exit KOReader",
+            title: "Return to Kindle UI",
+            desc: "Saves settings, closes KOReader (UIManager:broadcastEvent(Exit) / UIManager:quit()), and exits back to the stock Kindle UI."
+          };
+          render("ui", "AeraOS:exitToStockUI()");
           return;
         }
         if (id === "wifi") {
@@ -2193,6 +2205,8 @@
             }
             render("fast", `ReaderOverlay:toggleBookmark(${book.currentPage})`);
           }
+        } else if (act === "exit-kindle") {
+          executeAction("return_kindle", false);
         } else if (act === "classic-menu") {
           executeAction("classic_menu", false);
         } else if (act === "font-inc") {

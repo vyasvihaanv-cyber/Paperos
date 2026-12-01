@@ -290,6 +290,7 @@ function PaperOSShell:rebuild(skip_refresh)
                 })
                 if action_id ~= "home" and action_id ~= "library" and action_id ~= "settings"
                     and action_id ~= "controls" and action_id ~= "resume" and action_id ~= "classic"
+                    and action_id ~= "return_kindle"
                     and action_id ~= "device_info" and action_id ~= "ko_builtins" and action_id ~= "appearance" then
                     if refresh_mode == "full" then
                         Refresh:full("all")

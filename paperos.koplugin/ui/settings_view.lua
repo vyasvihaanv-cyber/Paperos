@@ -1257,12 +1257,12 @@ function SettingsView.build(shell, content_w, content_h)
     local action_row = HorizontalGroup:new{
         align = "center",
         Components.PillBadge{
-            text = "Open Classic KOReader",
+            text = "Return to Kindle UI",
             font_size = 11,
             pad_v = 5,
             pad_h = 12,
             on_tap = function()
-                plugin:closeHome()
+                plugin:exitToStockUI()
             end,
         },
         HorizontalSpan:new{ width = Theme:s(10) },
