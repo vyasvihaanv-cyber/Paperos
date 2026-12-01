@@ -475,7 +475,7 @@ function Components.HeaderBar(opts)
         HorizontalGroup:new{
             HorizontalSpan:new{ width = Theme:s(16) },
             TextWidget:new{
-                text = opts.title or "PaperOS",
+                text = opts.title or "AeraOS",
                 face = Theme:sansBold(15),
                 fgcolor = Theme.ink,
                 max_width = left_w - Theme:s(24),
@@ -507,6 +507,62 @@ function Components.HeaderBar(opts)
             background = Theme.border_light,
         },
     }
+end
+
+------------------------------------------------------------------------
+-- WallpaperLayer: lightweight monochrome e-ink background pattern
+------------------------------------------------------------------------
+function Components.WallpaperLayer(wallpaper_id, w, h)
+    if not wallpaper_id or wallpaper_id == "none" then
+        return VerticalSpan:new{ width = h }
+    end
+
+    if wallpaper_id == "grid" then
+        local step = Theme:s(36)
+        local rows = VerticalGroup:new{ align = "left" }
+        local count_y = math.max(1, math.floor(h / step))
+        for _ = 1, count_y do
+            table.insert(rows, VerticalSpan:new{ width = step - Theme:s(1) })
+            table.insert(rows, LineWidget:new{
+                dimen = Geom:new{ w = w, h = Theme:s(1) },
+                background = Theme.border_light,
+            })
+        end
+        return rows
+    elseif wallpaper_id == "waves" then
+        local bands = VerticalGroup:new{ align = "left" }
+        local top_pad = math.max(0, h - Theme:s(72))
+        table.insert(bands, VerticalSpan:new{ width = top_pad })
+        for i = 1, 4 do
+            table.insert(bands, LineWidget:new{
+                dimen = Geom:new{ w = w, h = Theme:s(i) },
+                background = (i >= 3) and Theme.ink_muted or Theme.border_light,
+            })
+            table.insert(bands, VerticalSpan:new{ width = Theme:s(10) })
+        end
+        return bands
+    else
+        -- "dots" (subtle dot-matrix strips)
+        local step_y = Theme:s(32)
+        local step_x = Theme:s(32)
+        local dot_sz = Theme:s(2)
+        local cols = math.max(2, math.floor(w / step_x))
+        local rows = math.max(2, math.floor(h / step_y))
+        local grid = VerticalGroup:new{ align = "left" }
+        for _ = 1, rows do
+            local line = HorizontalGroup:new{ align = "center" }
+            for _ = 1, cols do
+                table.insert(line, HorizontalSpan:new{ width = step_x - dot_sz })
+                table.insert(line, LineWidget:new{
+                    dimen = Geom:new{ w = dot_sz, h = dot_sz },
+                    background = Theme.border_light,
+                })
+            end
+            table.insert(grid, VerticalSpan:new{ width = step_y - dot_sz })
+            table.insert(grid, line)
+        end
+        return grid
+    end
 end
 
 ------------------------------------------------------------------------

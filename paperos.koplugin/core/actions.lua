@@ -9,11 +9,11 @@ local Refresh = require("core/refresh")
 
 local Actions = {}
 
--- Ordered catalog of built-in PaperOS, hardware, and KOReader/.koplugin actions.
+-- Ordered catalog of built-in AeraOS, hardware, and KOReader/.koplugin actions.
 -- `nav = true` means usable in the Bottom Nav Bar.
 -- `qc = true` means usable in the Quick Controls tile grid.
 Actions.CATALOG = {
-    -- Core PaperOS Navigation
+    -- Core AeraOS Navigation
     {
         id = "home",
         label = "Home",
@@ -45,8 +45,35 @@ Actions.CATALOG = {
         id = "settings",
         label = "Settings",
         qc_label = "Settings",
-        subtitle = "Zen Config",
+        subtitle = "AeraOS Config",
         kind = "tab",
+        nav = true,
+        qc = true,
+    },
+    {
+        id = "device_info",
+        label = "Device",
+        qc_label = "Device Info",
+        subtitle = "Hardware Specs",
+        kind = "paperos",
+        nav = true,
+        qc = true,
+    },
+    {
+        id = "ko_builtins",
+        label = "KOReader",
+        qc_label = "KOReader Tools",
+        subtitle = "Built-in Options",
+        kind = "paperos",
+        nav = true,
+        qc = true,
+    },
+    {
+        id = "appearance",
+        label = "Theme",
+        qc_label = "Fonts & Paper",
+        subtitle = "Appearance",
+        kind = "paperos",
         nav = true,
         qc = true,
     },
@@ -69,7 +96,7 @@ Actions.CATALOG = {
         qc = true,
     },
 
-    -- Hardware & PaperOS Quick Toggles
+    -- Hardware & AeraOS Quick Toggles
     {
         id = "wifi",
         label = "Wi-Fi",
@@ -241,6 +268,66 @@ Actions.CATALOG = {
         nav = true,
         qc = true,
     },
+    {
+        id = "ko_opds",
+        label = "OPDS",
+        qc_label = "OPDS Catalog",
+        subtitle = "Online Books",
+        kind = "koplugin",
+        event = "ShowOPDS",
+        dispatcher_id = "opds",
+        nav = true,
+        qc = true,
+    },
+    {
+        id = "ko_calibre",
+        label = "Calibre",
+        qc_label = "Calibre Sync",
+        subtitle = "Wireless Device",
+        kind = "koplugin",
+        event = "ShowCalibre",
+        dispatcher_id = "calibre",
+        nav = false,
+        qc = true,
+    },
+    {
+        id = "ko_network",
+        label = "Net Menu",
+        qc_label = "Network Info",
+        subtitle = "Wi-Fi Settings",
+        kind = "koplugin",
+        event = "ShowNetworkSettings",
+        dispatcher_id = "network",
+        nav = false,
+        qc = true,
+    },
+    {
+        id = "ko_restart",
+        label = "Restart",
+        qc_label = "Restart",
+        subtitle = "Restart KOReader",
+        kind = "koplugin",
+        event = "RestartKOReader",
+        nav = false,
+        qc = true,
+    },
+}
+
+Actions.KOREADER_BUILTINS = {
+    { id = "classic", title = "Classic File Browser", sub = "Open standard KOReader folder view", pill = "Open" },
+    { id = "classic_menu", title = "KOReader Top Menu", sub = "Open classic KOReader menu bar", pill = "Menu" },
+    { id = "ko_history", title = "Reading History", sub = "Recently opened books & timestamps", pill = "Open" },
+    { id = "ko_favorites", title = "Favorites", sub = "Starred books and quick bookmarks", pill = "Open" },
+    { id = "ko_collections", title = "Collections", sub = "Manage book shelves & tags", pill = "Open" },
+    { id = "ko_search", title = "File Search", sub = "Search library titles & authors", pill = "Search" },
+    { id = "ko_stats", title = "Reading Statistics", sub = "Daily calendar, time & book totals", pill = "Stats" },
+    { id = "ko_vocab", title = "Vocabulary Builder", sub = "Saved word lookups & flashcards", pill = "Open" },
+    { id = "ko_kosync", title = "KOSync Progress Sync", sub = "Sync reading position over cloud", pill = "Sync" },
+    { id = "ko_opds", title = "OPDS Catalog", sub = "Browse & download online EPUB catalogs", pill = "Open" },
+    { id = "ko_calibre", title = "Calibre Wireless", sub = "Connect to Calibre library over Wi-Fi", pill = "Connect" },
+    { id = "ko_network", title = "Network & Wi-Fi", sub = "Manage saved networks & proxy", pill = "Open" },
+    { id = "sleep", title = "Sleep / Suspend", sub = "Put e-reader into low-power sleep", pill = "Sleep" },
+    { id = "ko_restart", title = "Restart KOReader", sub = "Reload KOReader & active plugins", pill = "Restart" },
 }
 
 local function build_lookup()
@@ -349,7 +436,6 @@ function Actions:get(action_id, custom_list)
     if self._by_id[action_id] then
         return self._by_id[action_id]
     end
-    -- Refresh dynamic entries if needed
     self:getCatalog(nil, custom_list)
     if self._by_id[action_id] then
         return self._by_id[action_id]
@@ -419,6 +505,25 @@ function Actions:execute(action_id, ctx)
             shell:switchTab(action_id)
         elseif plugin then
             plugin:showHome(action_id)
+        end
+        return true, "ui"
+    elseif action_id == "device_info" or action_id == "ko_builtins" or action_id == "appearance" then
+        local subview_map = {
+            device_info = "device",
+            ko_builtins = "koreader",
+            appearance = "appearance",
+        }
+        if ctx.close_qc then
+            ctx.close_qc()
+        end
+        if not shell and plugin then
+            shell = plugin:showHome("settings")
+        end
+        if shell then
+            shell.active_tab = "settings"
+            shell.settings_subview = subview_map[action_id]
+            shell.customizer_page = 1
+            shell:rebuild()
         end
         return true, "ui"
     elseif action_id == "controls" then

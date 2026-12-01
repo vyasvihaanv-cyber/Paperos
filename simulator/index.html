@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PaperOS — KOReader Monochrome E-Ink Simulator</title>
+  <title>AeraOS — KOReader Monochrome E-Ink Simulator</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     .eink-font-sans {
@@ -11,6 +11,10 @@
     }
     .eink-font-serif {
       font-family: Georgia, "Times New Roman", Cambria, serif;
+    }
+    .eink-font-compact {
+      font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      letter-spacing: -0.01em;
     }
     .eink-paper-grain {
       background-image: radial-gradient(rgba(0, 0, 0, 0.03) 1px, transparent 0);
@@ -47,11 +51,11 @@
     <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
         <div class="flex items-center gap-2">
-          <h1 class="text-base font-semibold tracking-tight text-[var(--foreground)]">PaperOS E-Ink Simulator</h1>
-          <span class="text-xs px-2 py-0.5 rounded-full border border-[var(--border)] text-[var(--muted-foreground)] font-mono">paperos.koplugin</span>
+          <h1 class="text-base font-semibold tracking-tight text-[var(--foreground)]">AeraOS E-Ink Simulator</h1>
+          <span class="text-xs px-2 py-0.5 rounded-full border border-[var(--border)] text-[var(--muted-foreground)] font-mono">aeraos / paperos.koplugin</span>
         </div>
         <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
-          Interactive 1:1 prototype of the Lua KOReader UI — swipe left/right to turn pages &amp; switch tabs, or drag down from the top edge for Quick Controls.
+          Zero-scroll 1:1 prototype of the Lua KOReader UI — swipe left/right to turn pages &amp; switch tabs, or drag down from the top edge for Quick Controls.
         </p>
       </div>
 
@@ -80,7 +84,7 @@
         </div>
         <span class="text-[var(--border)] hidden sm:inline">|</span>
         <div class="text-[var(--muted-foreground)] font-mono" id="telemetry-hook">
-          PaperOSShell:init()
+          AeraOSShell:init()
         </div>
       </div>
       <div class="flex items-center gap-3 font-mono text-[var(--muted-foreground)]">
@@ -127,32 +131,39 @@
   <script>
     (function () {
       const DEVICES = {
-        clara: { name: "KOBO CLARA BW · 300 PPI CARTA", w: 460, h: 614, libraButtons: false },
-        paperwhite: { name: "KINDLE PAPERWHITE · 300 PPI CARTA", w: 486, h: 648, libraButtons: false },
-        libra: { name: "KOBO LIBRA 2 · ERGONOMIC 300 PPI", w: 500, h: 620, libraButtons: true }
+        clara: { name: "KOBO CLARA BW · 300 PPI CARTA", model: "Kobo Clara BW", platform: "Kobo Linux", w: 460, h: 614, libraButtons: false },
+        paperwhite: { name: "KINDLE PAPERWHITE · 300 PPI CARTA", model: "Kindle Paperwhite 5", platform: "Kindle Linux", w: 486, h: 648, libraButtons: false },
+        libra: { name: "KOBO LIBRA 2 · ERGONOMIC 300 PPI", model: "Kobo Libra 2", platform: "Kobo Linux", w: 500, h: 620, libraButtons: true }
       };
 
       const DEFAULT_NAV_ITEMS = ["home", "library", "controls", "settings"];
       const DEFAULT_QC_TILES = ["wifi", "night", "frontlight", "rotation", "zenlock", "deghost"];
 
+      const UI_FONT_LABELS = { sans: "Clean Sans", serif: "Book Serif", compact: "Compact" };
+      const WALLPAPER_LABELS = { none: "Pure Paper", dots: "Dot Matrix", grid: "Notebook Grid", waves: "Ink Waves" };
+      const SLEEP_WALLPAPER_LABELS = { cover: "Book Cover", random_image: "Custom Image", message: "Sleep Message", disable: "Off" };
+
       const ACTIONS_CATALOG = [
         { id: "home", label: "Home", qcLabel: "Home", subtitle: "Dashboard", kind: "tab", nav: true, qc: true },
         { id: "library", label: "Library", qcLabel: "Library", subtitle: "Bookshelf", kind: "tab", nav: true, qc: true },
         { id: "controls", label: "Controls", qcLabel: "Controls", subtitle: "Quick Drawer", kind: "controls", nav: true, qc: false },
-        { id: "settings", label: "Settings", qcLabel: "Settings", subtitle: "Zen Config", kind: "tab", nav: true, qc: true },
-        { id: "resume", label: "Resume", qcLabel: "Resume", subtitle: "Last Book", kind: "paperos", nav: true, qc: true },
-        { id: "classic", label: "Classic", qcLabel: "Classic UI", subtitle: "KOReader Files", kind: "paperos", nav: true, qc: true },
+        { id: "settings", label: "Settings", qcLabel: "Settings", subtitle: "AeraOS Config", kind: "tab", nav: true, qc: true },
+        { id: "device_info", label: "Device", qcLabel: "Device Info", subtitle: "Hardware Specs", kind: "aeraos", nav: true, qc: true },
+        { id: "ko_builtins", label: "KOReader", qcLabel: "KOReader Tools", subtitle: "Built-in Options", kind: "aeraos", nav: true, qc: true },
+        { id: "appearance", label: "Theme", qcLabel: "Fonts & Paper", subtitle: "Appearance", kind: "aeraos", nav: true, qc: true },
+        { id: "resume", label: "Resume", qcLabel: "Resume", subtitle: "Last Book", kind: "aeraos", nav: true, qc: true },
+        { id: "classic", label: "Classic", qcLabel: "Classic UI", subtitle: "KOReader Files", kind: "aeraos", nav: true, qc: true },
 
         { id: "wifi", label: "Wi-Fi", qcLabel: "Wi-Fi", subtitle: "Toggle Radio", kind: "hardware", nav: true, qc: true },
         { id: "night", label: "Night", qcLabel: "Night Mode", subtitle: "Invert Ink", kind: "hardware", nav: true, qc: true },
         { id: "frontlight", label: "Light", qcLabel: "Frontlight", subtitle: "Toggle Light", kind: "hardware", nav: false, qc: true },
         { id: "rotation", label: "Rotate", qcLabel: "Rotation", subtitle: "Portrait/Land", kind: "hardware", nav: true, qc: true },
-        { id: "zenlock", label: "Zen Lock", qcLabel: "Zen Lock", subtitle: "Lock Library", kind: "paperos", nav: false, qc: true },
+        { id: "zenlock", label: "Zen Lock", qcLabel: "Zen Lock", subtitle: "Lock Library", kind: "aeraos", nav: false, qc: true },
         { id: "deghost", label: "De-Ghost", qcLabel: "De-Ghost", subtitle: "Full Clear", kind: "hardware", nav: false, qc: true },
-        { id: "sleep", label: "Sleep", qcLabel: "Sleep", subtitle: "Suspend Device", kind: "koreader", nav: false, qc: true },
-        { id: "classic_menu", label: "Menu", qcLabel: "Classic Menu", subtitle: "KOReader Menu", kind: "paperos", nav: false, qc: true },
+        { id: "sleep", label: "Sleep", qcLabel: "Sleep", subtitle: "Suspend Device", kind: "koreader", event: "Suspend", nav: false, qc: true },
+        { id: "classic_menu", label: "Menu", qcLabel: "Classic Menu", subtitle: "KOReader Menu", kind: "aeraos", nav: false, qc: true },
         { id: "auto_warmth", label: "Warmth", qcLabel: "Auto-Warmth", subtitle: "Cycle Preset", kind: "hardware", requiresWarmth: true, nav: false, qc: true },
-        { id: "cover_fit", label: "Covers", qcLabel: "Cover Fit", subtitle: "Fit / Fill", kind: "paperos", nav: false, qc: true },
+        { id: "cover_fit", label: "Covers", qcLabel: "Cover Fit", subtitle: "Fit / Fill", kind: "aeraos", nav: false, qc: true },
 
         { id: "ko_history", label: "History", qcLabel: "History", subtitle: "KOReader", kind: "koplugin", event: "ShowHist", nav: true, qc: true },
         { id: "ko_favorites", label: "Favorites", qcLabel: "Favorites", subtitle: "KOReader", kind: "koplugin", event: "ShowFavorites", nav: true, qc: true },
@@ -160,7 +171,28 @@
         { id: "ko_stats", label: "Stats", qcLabel: "Statistics", subtitle: ".koplugin", kind: "koplugin", event: "ShowStatistics", nav: true, qc: true },
         { id: "ko_vocab", label: "Vocab", qcLabel: "Vocab Builder", subtitle: ".koplugin", kind: "koplugin", event: "ShowVocabBuilder", nav: true, qc: true },
         { id: "ko_kosync", label: "KOSync", qcLabel: "KOSync", subtitle: ".koplugin", kind: "koplugin", event: "SyncProgress", nav: true, qc: true },
-        { id: "ko_search", label: "Search", qcLabel: "File Search", subtitle: "KOReader", kind: "koplugin", event: "ShowBookSearch", nav: true, qc: true }
+        { id: "ko_search", label: "Search", qcLabel: "File Search", subtitle: "KOReader", kind: "koplugin", event: "ShowBookSearch", nav: true, qc: true },
+        { id: "ko_opds", label: "OPDS", qcLabel: "OPDS Catalog", subtitle: "Online Books", kind: "koplugin", event: "ShowOPDS", nav: true, qc: true },
+        { id: "ko_calibre", label: "Calibre", qcLabel: "Calibre Sync", subtitle: "Wireless Device", kind: "koplugin", event: "ShowCalibre", nav: false, qc: true },
+        { id: "ko_network", label: "Net Menu", qcLabel: "Network Info", subtitle: "Wi-Fi Settings", kind: "koplugin", event: "ShowNetworkSettings", nav: false, qc: true },
+        { id: "ko_restart", label: "Restart", qcLabel: "Restart", subtitle: "Restart KOReader", kind: "koplugin", event: "RestartKOReader", nav: false, qc: true }
+      ];
+
+      const KOREADER_BUILTINS = [
+        { id: "classic", title: "Classic File Browser", sub: "Standard KOReader folder view", pill: "Open" },
+        { id: "classic_menu", title: "KOReader Top Menu", sub: "Classic KOReader menu bar", pill: "Menu" },
+        { id: "ko_history", title: "Reading History", sub: "Recently opened books & timestamps", pill: "Open" },
+        { id: "ko_favorites", title: "Favorites", sub: "Starred books and quick bookmarks", pill: "Open" },
+        { id: "ko_collections", title: "Collections", sub: "Manage book shelves & tags", pill: "Open" },
+        { id: "ko_search", title: "File Search", sub: "Search library titles & authors", pill: "Search" },
+        { id: "ko_stats", title: "Reading Statistics", sub: "Daily calendar, time & totals", pill: "Stats" },
+        { id: "ko_vocab", title: "Vocabulary Builder", sub: "Saved word lookups & cards", pill: "Open" },
+        { id: "ko_kosync", title: "KOSync Progress Sync", sub: "Sync reading position over cloud", pill: "Sync" },
+        { id: "ko_opds", title: "OPDS Catalog", sub: "Browse online EPUB catalogs", pill: "Open" },
+        { id: "ko_calibre", title: "Calibre Wireless", sub: "Connect to Calibre over Wi-Fi", pill: "Connect" },
+        { id: "ko_network", title: "Network & Wi-Fi", sub: "Manage saved networks & proxy", pill: "Open" },
+        { id: "sleep", title: "Sleep / Suspend", sub: "Put e-reader into sleep mode", pill: "Sleep" },
+        { id: "ko_restart", title: "Restart KOReader", sub: "Reload KOReader & plugins", pill: "Restart" }
       ];
 
       const QUOTES = [
@@ -185,6 +217,7 @@
         landscape: false,
         activeTab: "home",
         settingsSubview: null,
+        subviewPage: 1,
         readingBookId: null,
         readerOverlayOpen: false,
         quickControlsOpen: false,
@@ -209,6 +242,9 @@
           showStats: true,
           defaultLibraryView: "grid",
           coverFit: "fit",
+          uiFont: "sans",
+          wallpaper: "dots",
+          sleepWallpaper: "cover",
           flashEveryN: 12,
           readerFontSize: 16,
           readerSerif: true,
@@ -315,7 +351,7 @@
           full: "Refresh:full (480ms full clear)"
         };
         telemetryModeEl.textContent = labelMap[actual] || labelMap.ui;
-        telemetryHookEl.textContent = hookName || "PaperOSShell:rebuild()";
+        telemetryHookEl.textContent = hookName || "AeraOSShell:rebuild()";
         telemetryGhostEl.textContent = flashLimit === 0
           ? "Anti-ghost: Manual"
           : `Anti-ghost: ${state.transitionsSinceFlash} / ${flashLimit}`;
@@ -337,6 +373,12 @@
         const h = state.landscape ? dev.w : dev.h;
         screenEl.style.width = `${w}px`;
         screenEl.style.height = `${h}px`;
+
+        screenEl.classList.remove("eink-font-sans", "eink-font-serif", "eink-font-compact");
+        const fontCls = state.settings.uiFont === "serif"
+          ? "eink-font-serif"
+          : (state.settings.uiFont === "compact" ? "eink-font-compact" : "eink-font-sans");
+        screenEl.classList.add(fontCls);
 
         const inner = document.getElementById("chassis-inner");
         if (state.landscape) {
@@ -414,6 +456,24 @@
         return `<svg viewBox="0 0 120 150" class="w-full h-full" preserveAspectRatio="${state.settings.coverFit === "fill" ? "xMidYMid slice" : "xMidYMid meet"}">${body}</svg>`;
       }
 
+      function renderWallpaperBg(p) {
+        const wp = state.settings.wallpaper;
+        if (!wp || wp === "none") return "";
+        if (wp === "grid") {
+          return `<div class="absolute inset-0 pointer-events-none opacity-45" style="background-image:linear-gradient(${p.borderLight} 1px, transparent 1px),linear-gradient(90deg, ${p.borderLight} 1px, transparent 1px); background-size:28px 28px;"></div>`;
+        }
+        if (wp === "waves") {
+          return `
+            <svg class="absolute inset-0 w-full h-full pointer-events-none opacity-30" preserveAspectRatio="none" viewBox="0 0 400 500">
+              <path d="M0 390 Q120 350 240 395 T400 380 L400 500 L0 500 Z" fill="none" stroke="${p.ink}" stroke-width="1.5"/>
+              <path d="M0 425 Q140 385 260 430 T400 415" fill="none" stroke="${p.ink}" stroke-width="2"/>
+              <path d="M0 458 Q130 430 250 462 T400 448" fill="none" stroke="${p.muted}" stroke-width="2.5"/>
+            </svg>
+          `;
+        }
+        return `<div class="absolute inset-0 pointer-events-none opacity-60" style="background-image:radial-gradient(${p.muted} 1px, transparent 1px); background-size:20px 20px;"></div>`;
+      }
+
       function renderCover(book, p, compact) {
         const pct = bookPct(book);
         const badge = book.isFolder
@@ -423,25 +483,25 @@
 
         if (book.isFolder) {
           return `
-            <div class="relative rounded-lg border-2 p-2.5 flex flex-col justify-between overflow-hidden"
+            <div class="relative rounded-lg border-2 p-2 flex flex-col justify-between overflow-hidden"
                  style="border-color:${p.ink}; background:${p.subtle}; height:100%;">
-              <div class="flex gap-2 items-start">
-                <div class="w-1 shrink-0 rounded-full self-stretch" style="background:${p.muted}; min-height:28px;"></div>
+              <div class="flex gap-1.5 items-start">
+                <div class="w-1 shrink-0 rounded-full self-stretch" style="background:${p.muted}; min-height:24px;"></div>
                 <div class="min-w-0 flex-1">
-                  <div class="eink-font-serif font-bold text-sm leading-snug line-clamp-3" style="color:${p.ink};">${book.title}</div>
-                  <div class="text-xs mt-1 truncate" style="color:${p.secondary};">${book.count} books</div>
+                  <div class="eink-font-serif font-bold text-xs leading-snug line-clamp-2" style="color:${p.ink};">${book.title}</div>
+                  <div class="text-[11px] mt-0.5 truncate" style="color:${p.secondary};">${book.count} books</div>
                 </div>
               </div>
-              <div class="flex justify-end mt-1">
-                <span class="px-1.5 py-0.5 rounded-full text-xs font-mono font-semibold"
-                      style="background:${p.subtle}; color:${p.ink}; border:1px solid ${p.ink}; font-size:11px;">DIR</span>
+              <div class="flex justify-end">
+                <span class="px-1.5 py-0.5 rounded-full font-mono font-semibold"
+                      style="background:${p.subtle}; color:${p.ink}; border:1px solid ${p.ink}; font-size:10px;">DIR</span>
               </div>
             </div>
           `;
         }
 
         const isFill = state.settings.coverFit === "fill";
-        const padCls = isFill ? "p-0" : (compact ? "p-1.5" : "p-2");
+        const padCls = isFill ? "p-0" : (compact ? "p-1" : "p-1.5");
         const titleCls = compact ? "text-[11px] leading-tight" : "text-xs leading-snug";
 
         return `
@@ -465,15 +525,15 @@
       }
 
       function renderHeader(p) {
-        const titles = { home: "PaperOS", library: "Library", settings: "Zen Settings" };
+        const titles = { home: "AeraOS", library: "Library", settings: "AeraOS Settings" };
         const flStr = state.hardware.frontlightOn ? `Light ${state.hardware.brightness}%` : "Light Off";
         const wifiStr = state.hardware.wifi ? "Wi-Fi" : "Offline";
         const now = new Date();
         const clock = now.toTimeString().slice(0, 5);
 
         return `
-          <div class="shrink-0 flex items-center justify-between px-4 py-2 border-b" style="border-color:${p.borderLight};">
-            <span class="text-sm font-bold tracking-tight" style="color:${p.ink};">${titles[state.activeTab] || "PaperOS"}</span>
+          <div class="shrink-0 flex items-center justify-between px-4 py-2 border-b" style="border-color:${p.borderLight}; background:${p.paper};">
+            <span class="text-sm font-bold tracking-tight" style="color:${p.ink};">${titles[state.activeTab] || "AeraOS"}</span>
             <span class="text-xs font-mono" style="color:${p.secondary};">${wifiStr} · ${flStr} · ${state.hardware.battery}% · ${clock}</span>
           </div>
         `;
@@ -511,35 +571,38 @@
         const quote = QUOTES[state.quoteIndex % QUOTES.length];
         const peak = Math.max(1, ...state.stats.weekMins);
         const dayLabels = ["M", "T", "W", "T", "F", "S", "S"];
+        const showUpNext = !state.landscape;
 
         return `
-          <div class="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-            <div class="rounded-xl border p-3" style="border-color:${p.borderLight}; background:${p.paper};">
+          <div class="relative flex-1 overflow-hidden px-4 py-2.5 flex flex-col justify-between gap-2">
+            ${renderWallpaperBg(p)}
+
+            <div class="relative z-10 rounded-xl border px-3 py-2 shrink-0" style="border-color:${p.borderLight}; background:${p.paper};">
               <div class="flex items-center justify-between">
-                <span class="text-base font-bold" style="color:${p.ink};">Good Afternoon</span>
+                <span class="text-sm font-bold" style="color:${p.ink};">Good Afternoon</span>
                 <span class="text-xs font-mono" style="color:${p.secondary};">${state.stats.todayMins} / ${state.settings.dailyGoalMins} min today</span>
               </div>
-              <div class="mt-2 h-1.5 w-full rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
+              <div class="mt-1.5 h-1.5 w-full rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
                 <div class="h-full" style="width:${goalPct}%; background:${p.ink};"></div>
               </div>
             </div>
 
-            <div class="rounded-xl border-2 p-3 flex gap-3.5 items-stretch" style="border-color:${p.borderStrong}; background:${p.paper};">
-              <div class="w-24 shrink-0 cursor-pointer" data-open-book="${hero.id}">
+            <div class="relative z-10 rounded-xl border-2 p-2.5 flex gap-3 items-stretch shrink-0" style="border-color:${p.borderStrong}; background:${p.paper};">
+              <div class="w-20 h-28 shrink-0 cursor-pointer" data-open-book="${hero.id}">
                 ${renderCover(hero, p, true)}
               </div>
               <div class="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                 <div>
-                  <div class="text-xs font-mono uppercase tracking-wider" style="color:${p.muted};">Continue Reading</div>
-                  <div class="eink-font-serif text-base font-bold truncate mt-0.5" style="color:${p.ink};">${hero.title}</div>
+                  <div class="text-[11px] font-mono uppercase tracking-wider" style="color:${p.muted};">Continue Reading</div>
+                  <div class="eink-font-serif text-base font-bold truncate" style="color:${p.ink};">${hero.title}</div>
                   <div class="text-xs truncate" style="color:${p.secondary};">${hero.author}</div>
                 </div>
-                <div class="space-y-1.5 mt-2">
+                <div class="space-y-1.5">
                   <div class="h-1.5 w-full rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
                     <div class="h-full" style="width:${bookPct(hero)}%; background:${p.ink};"></div>
                   </div>
                   <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-mono" style="color:${p.secondary};">Page ${hero.currentPage} of ${hero.pages} · ${bookPct(hero)}%</span>
+                    <span class="text-xs font-mono" style="color:${p.secondary};">p. ${hero.currentPage}/${hero.pages} · ${bookPct(hero)}%</span>
                     <button data-open-book="${hero.id}"
                             class="px-3 py-1 rounded-full text-xs font-semibold shrink-0"
                             style="background:${p.ink}; color:${p.paper};">
@@ -551,29 +614,29 @@
             </div>
 
             ${state.settings.showStats ? `
-              <div class="rounded-xl border p-3 flex items-center justify-between gap-3" style="border-color:${p.borderLight}; background:${p.paper};">
+              <div class="relative z-10 rounded-xl border px-3 py-2 flex items-center justify-between gap-3 shrink-0" style="border-color:${p.borderLight}; background:${p.paper};">
                 <div class="grid grid-cols-3 gap-4">
                   <div>
-                    <div class="text-base font-bold font-mono" style="color:${p.ink};">${state.stats.streakDays}d</div>
-                    <div class="text-xs" style="color:${p.secondary};">Streak</div>
+                    <div class="text-sm font-bold font-mono" style="color:${p.ink};">${state.stats.streakDays}d</div>
+                    <div class="text-[11px]" style="color:${p.secondary};">Streak</div>
                   </div>
                   <div>
-                    <div class="text-base font-bold font-mono" style="color:${p.ink};">${state.stats.todayMins}m</div>
-                    <div class="text-xs" style="color:${p.secondary};">Today</div>
+                    <div class="text-sm font-bold font-mono" style="color:${p.ink};">${state.stats.todayMins}m</div>
+                    <div class="text-[11px]" style="color:${p.secondary};">Today</div>
                   </div>
                   <div>
-                    <div class="text-base font-bold font-mono" style="color:${p.ink};">${finishedCount}</div>
-                    <div class="text-xs" style="color:${p.secondary};">Finished</div>
+                    <div class="text-sm font-bold font-mono" style="color:${p.ink};">${finishedCount}</div>
+                    <div class="text-[11px]" style="color:${p.secondary};">Finished</div>
                   </div>
                 </div>
-                <div class="flex items-end gap-1.5 h-10">
+                <div class="flex items-end gap-1.5 h-8">
                   ${state.stats.weekMins.map((m, idx) => {
-                    const hPx = Math.max(4, Math.round((m / peak) * 24));
+                    const hPx = Math.max(4, Math.round((m / peak) * 18));
                     const isToday = idx === 6;
                     return `
                       <div class="flex flex-col items-center gap-0.5">
                         <div class="w-2.5 rounded-t-sm" style="height:${hPx}px; background:${isToday ? p.ink : p.muted};"></div>
-                        <span style="font-size:10px; color:${isToday ? p.ink : p.muted};">${dayLabels[idx]}</span>
+                        <span style="font-size:9px; color:${isToday ? p.ink : p.muted};">${dayLabels[idx]}</span>
                       </div>
                     `;
                   }).join("")}
@@ -581,22 +644,24 @@
               </div>
             ` : ""}
 
-            <div>
-              <div class="text-xs font-mono uppercase tracking-wider mb-1.5" style="color:${p.secondary};">Up Next</div>
-              <div class="grid grid-cols-3 gap-2.5">
-                ${upNext.map((b) => `
-                  <button data-open-book="${b.id}" class="text-left rounded-xl border p-2 flex flex-col gap-1.5 hover:opacity-85" style="border-color:${p.borderLight}; background:${p.paper};">
-                    <div class="h-24 w-full">${renderCover(b, p, true)}</div>
-                    <div class="text-xs font-semibold truncate w-full" style="color:${p.ink};">${b.title}</div>
-                  </button>
-                `).join("")}
+            ${showUpNext ? `
+              <div class="relative z-10 flex-1 min-h-0 flex flex-col justify-center">
+                <div class="text-[11px] font-mono uppercase tracking-wider mb-1" style="color:${p.secondary};">Up Next</div>
+                <div class="grid grid-cols-3 gap-2">
+                  ${upNext.map((b) => `
+                    <button data-open-book="${b.id}" class="text-left rounded-xl border p-1.5 flex flex-col gap-1 hover:opacity-85" style="border-color:${p.borderLight}; background:${p.paper};">
+                      <div class="h-20 w-full">${renderCover(b, p, true)}</div>
+                      <div class="text-[11px] font-semibold truncate w-full" style="color:${p.ink};">${b.title}</div>
+                    </button>
+                  `).join("")}
+                </div>
               </div>
-            </div>
+            ` : ""}
 
             ${state.settings.showQuote ? `
-              <button data-action="next-quote" class="w-full text-left rounded-xl border p-2.5" style="border-color:${p.borderLight}; background:${p.subtle};">
-                <div class="eink-font-serif text-xs italic leading-relaxed" style="color:${p.ink};">"${quote.text}"</div>
-                <div class="text-xs mt-1" style="color:${p.secondary};">— ${quote.author} · tap for next</div>
+              <button data-action="next-quote" class="relative z-10 w-full text-left rounded-xl border px-3 py-2 shrink-0" style="border-color:${p.borderLight}; background:${p.subtle};">
+                <div class="eink-font-serif text-xs italic truncate" style="color:${p.ink};">"${quote.text}"</div>
+                <div class="text-[11px] mt-0.5" style="color:${p.secondary};">— ${quote.author} · tap for next</div>
               </button>
             ` : ""}
           </div>
@@ -620,13 +685,13 @@
         const inSubfolder = state.library.currentFolder !== "root";
 
         return `
-          <div class="flex-1 flex flex-col overflow-hidden px-4 py-2.5">
+          <div class="flex-1 flex flex-col overflow-hidden px-4 py-2">
             <div class="shrink-0 flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-1">
                 ${filters.map((f) => {
                   const active = state.library.filter === f.id;
                   return `
-                    <button data-filter="${f.id}" class="px-2.5 py-1 rounded-full text-xs font-medium border"
+                    <button data-filter="${f.id}" class="px-2.5 py-0.5 rounded-full text-xs font-medium border"
                             style="background:${active ? p.ink : p.paper}; color:${active ? p.paper : p.ink}; border-color:${p.ink};">
                       ${f.label}
                     </button>
@@ -634,18 +699,18 @@
                 }).join("")}
               </div>
               <div class="flex items-center gap-1.5">
-                <button data-action="cycle-sort" class="px-2.5 py-1 rounded-full text-xs border"
+                <button data-action="cycle-sort" class="px-2.5 py-0.5 rounded-full text-xs border"
                         style="background:${p.subtle}; color:${p.ink}; border-color:${p.borderLight};">
                   Sort: ${sortLabels[state.library.sort]}
                 </button>
-                <button data-action="toggle-view" class="px-2.5 py-1 rounded-full text-xs font-medium border"
+                <button data-action="toggle-view" class="px-2.5 py-0.5 rounded-full text-xs font-medium border"
                         style="background:${p.paper}; color:${p.ink}; border-color:${p.ink};">
                   ${state.library.viewMode === "grid" ? "List" : "Grid"}
                 </button>
               </div>
             </div>
 
-            <div class="shrink-0 flex items-center justify-between py-1.5 text-xs" style="color:${p.secondary};">
+            <div class="shrink-0 flex items-center justify-between py-1 text-xs" style="color:${p.secondary};">
               <div class="flex items-center gap-2">
                 ${inSubfolder ? `
                   <button data-action="folder-up" class="px-2 py-0.5 rounded-full border font-medium"
@@ -656,42 +721,42 @@
               <span class="font-mono">${(!inSubfolder && state.settings.zenLockRoot) ? "Zen Locked" : `${items.length} items`}</span>
             </div>
 
-            <div class="flex-1 overflow-y-auto py-1">
+            <div class="flex-1 min-h-0 overflow-hidden py-1 flex flex-col">
               ${slice.length === 0 ? `
                 <div class="h-full flex flex-col items-center justify-center gap-2">
                   <div class="text-sm font-semibold" style="color:${p.ink};">No matching books</div>
                   <button data-filter="all" class="px-3 py-1 rounded-full text-xs border" style="border-color:${p.ink}; color:${p.ink};">Show All</button>
                 </div>
               ` : state.library.viewMode === "grid" ? `
-                <div class="grid grid-cols-3 gap-3 h-full content-start">
+                <div class="grid grid-cols-3 grid-rows-2 gap-2.5 flex-1 min-h-0">
                   ${slice.map((item) => `
                     <button ${item.isFolder ? `data-open-folder="${item.id}"` : `data-open-book="${item.id}"`}
-                            class="text-left flex flex-col gap-1">
-                      <div class="h-36 w-full">${renderCover(item, p, false)}</div>
-                      <div class="text-xs font-semibold truncate w-full" style="color:${p.ink};">${item.title}</div>
-                      <div class="text-xs truncate w-full" style="color:${p.secondary};">${item.isFolder ? "Folder" : item.author}</div>
+                            class="text-left flex flex-col gap-1 min-h-0">
+                      <div class="flex-1 min-h-0 w-full">${renderCover(item, p, false)}</div>
+                      <div class="text-xs font-semibold truncate w-full shrink-0" style="color:${p.ink};">${item.title}</div>
+                      <div class="text-[11px] truncate w-full shrink-0" style="color:${p.secondary};">${item.isFolder ? "Folder" : item.author}</div>
                     </button>
                   `).join("")}
                 </div>
               ` : `
-                <div class="divide-y" style="border-color:${p.borderLight};">
+                <div class="divide-y flex-1 flex flex-col justify-start" style="border-color:${p.borderLight};">
                   ${slice.map((item) => {
                     const pct = item.isFolder ? 0 : bookPct(item);
                     const badge = item.isFolder ? "DIR" : (pct >= 100 ? "DONE" : (pct > 0 ? `${pct}%` : "NEW"));
                     return `
                       <button ${item.isFolder ? `data-open-folder="${item.id}"` : `data-open-book="${item.id}"`}
-                              class="w-full py-2.5 flex items-center justify-between gap-3 text-left" style="border-color:${p.borderLight};">
+                              class="w-full py-2 flex items-center justify-between gap-3 text-left" style="border-color:${p.borderLight};">
                         <div class="min-w-0 flex-1">
-                          <div class="text-sm font-semibold truncate" style="color:${p.ink};">${item.title}</div>
-                          <div class="text-xs truncate" style="color:${p.secondary};">${item.isFolder ? "Folder · " + item.count + " books" : item.author}</div>
+                          <div class="text-xs font-semibold truncate" style="color:${p.ink};">${item.title}</div>
+                          <div class="text-[11px] truncate" style="color:${p.secondary};">${item.isFolder ? "Folder · " + item.count + " books" : item.author}</div>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
                           ${!item.isFolder ? `
-                            <div class="w-16 h-1.5 rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
+                            <div class="w-14 h-1.5 rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
                               <div class="h-full" style="width:${pct}%; background:${p.ink};"></div>
                             </div>
                           ` : ""}
-                          <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold"
+                          <span class="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold"
                                 style="background:${pct > 0 ? p.ink : p.subtle}; color:${pct > 0 ? p.paper : p.ink}; border:1px solid ${p.ink};">
                             ${badge}
                           </span>
@@ -703,12 +768,154 @@
               `}
             </div>
 
-            <div class="shrink-0 flex items-center justify-between pt-2">
-              <button data-action="lib-prev" class="px-3 py-1 rounded-full text-xs border font-medium ${state.library.page <= 1 ? 'opacity-40' : ''}"
+            <div class="shrink-0 flex items-center justify-between pt-1.5">
+              <button data-action="lib-prev" class="px-3 py-0.5 rounded-full text-xs border font-medium ${state.library.page <= 1 ? 'opacity-40' : ''}"
                       style="border-color:${p.ink}; color:${p.ink};">‹ Prev</button>
               <span class="text-xs font-mono" style="color:${p.secondary};">Page ${state.library.page} of ${totalPages} · swipe to turn</span>
-              <button data-action="lib-next" class="px-3 py-1 rounded-full text-xs border font-medium ${state.library.page >= totalPages ? 'opacity-40' : ''}"
+              <button data-action="lib-next" class="px-3 py-0.5 rounded-full text-xs border font-medium ${state.library.page >= totalPages ? 'opacity-40' : ''}"
                       style="border-color:${p.ink}; color:${p.ink};">Next ›</button>
+            </div>
+          </div>
+        `;
+      }
+
+      function subviewHeaderHtml(p, title, rightHtml) {
+        return `
+          <div class="shrink-0 flex items-center justify-between gap-2">
+            <button data-action="settings-back" class="px-2.5 py-1 rounded-full border text-xs font-medium"
+                    style="border-color:${p.ink}; color:${p.ink};">← Back</button>
+            <span class="text-xs font-bold truncate" style="color:${p.ink};">${title}</span>
+            <div class="shrink-0">${rightHtml || '<span class="w-12 inline-block"></span>'}</div>
+          </div>
+        `;
+      }
+
+      function pagerHtml(p, page, totalPages, extraText) {
+        return `
+          <div class="shrink-0 flex items-center justify-between pt-1">
+            <button data-action="subview-prev" class="px-3 py-0.5 rounded-full border text-xs font-medium ${page <= 1 ? 'opacity-40' : ''}"
+                    style="border-color:${p.ink}; color:${p.ink};">‹ Prev</button>
+            <span class="text-xs font-mono" style="color:${p.secondary};">Page ${page} of ${totalPages}${extraText ? ' · ' + extraText : ''}</span>
+            <button data-action="subview-next" class="px-3 py-0.5 rounded-full border text-xs font-medium ${page >= totalPages ? 'opacity-40' : ''}"
+                    style="border-color:${p.ink}; color:${p.ink};">Next ›</button>
+          </div>
+        `;
+      }
+
+      function settingsRowHtml(p, attr, title, sub, pill, filled, subtlePill) {
+        return `
+          <button ${attr} class="w-full px-3 py-2 flex items-center justify-between gap-3 text-left" style="border-color:${p.borderLight};">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold truncate" style="color:${p.ink};">${title}</div>
+              <div class="text-[11px] truncate" style="color:${p.secondary};">${sub}</div>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold shrink-0 border"
+                  style="background:${filled ? p.ink : (subtlePill ? p.subtle : p.paper)}; color:${filled ? p.paper : p.ink}; border-color:${p.ink};">
+              ${pill}
+            </span>
+          </button>
+        `;
+      }
+
+      function renderAppearanceSubview(p) {
+        return `
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-3">
+              ${subviewHeaderHtml(p, "Fonts & Wallpapers")}
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${settingsRowHtml(p, 'data-setting="uiFont"', "UI System Font", "Typography style across AeraOS menus", UI_FONT_LABELS[state.settings.uiFont], false)}
+                ${settingsRowHtml(p, 'data-setting="readerSerif"', "Reader Default Font", "Primary typeface inside book reader", state.settings.readerSerif ? "Serif" : "Sans", false)}
+                ${settingsRowHtml(p, 'data-setting="wallpaper"', "Home Paper Wallpaper", "Monochrome e-ink pattern behind Home", WALLPAPER_LABELS[state.settings.wallpaper], state.settings.wallpaper !== "none")}
+                ${settingsRowHtml(p, 'data-setting="sleepWallpaper"', "Sleep Screen Wallpaper", "KOReader screensaver while sleeping", SLEEP_WALLPAPER_LABELS[state.settings.sleepWallpaper], state.settings.sleepWallpaper !== "disable")}
+                ${settingsRowHtml(p, 'data-setting="coverFit"', "Book Cover Image Fit", "Fit whole cover or Fill & crop", state.settings.coverFit === "fill" ? "Fill" : "Fit", state.settings.coverFit === "fill")}
+                ${settingsRowHtml(p, 'data-setting="defaultLibraryView"', "Default Library View", "Rounded cover Grid or compact List", state.settings.defaultLibraryView === "grid" ? "Grid" : "List", false)}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderDeviceSubview(p) {
+        const dev = DEVICES[state.device];
+        const w = state.landscape ? dev.h : dev.w;
+        const h = state.landscape ? dev.w : dev.h;
+        const props = [
+          { label: "OS Shell", value: "AeraOS v1.1.0" },
+          { label: "Device Model", value: dev.model },
+          { label: "Platform", value: dev.platform },
+          { label: "Display", value: `${w} × ${h} px (300 DPI)` },
+          { label: "Orientation", value: state.landscape ? "Landscape" : "Portrait" },
+          { label: "Battery", value: `${state.hardware.battery}%` },
+          { label: "Frontlight", value: state.hardware.frontlightOn ? `On (${state.hardware.brightness}%)` : "Off" },
+          { label: "Color Warmth", value: state.hardware.supportsWarmth ? `Supported (${state.hardware.warmth}%)` : "Not Supported" },
+          { label: "Wi-Fi Radio", value: state.hardware.wifi ? "Connected" : "Off" },
+          { label: "Display Mode", value: state.hardware.nightMode ? "Night (Inverted)" : "Daylight Ink" },
+          { label: "Library Books", value: `${state.books.length} books indexed` },
+          { label: "Sleep Wallpaper", value: SLEEP_WALLPAPER_LABELS[state.settings.sleepWallpaper] }
+        ];
+        const perPage = state.landscape ? 6 : 8;
+        const totalPages = Math.max(1, Math.ceil(props.length / perPage));
+        state.subviewPage = Math.max(1, Math.min(totalPages, state.subviewPage));
+        const slice = props.slice((state.subviewPage - 1) * perPage, state.subviewPage * perPage);
+
+        return `
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              ${subviewHeaderHtml(p, "Device Properties", `<button data-action="force-deghost" class="px-2.5 py-0.5 rounded-full border text-xs" style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">Refresh</button>`)}
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${slice.map(row => `
+                  <div class="px-3 py-2 flex items-center justify-between gap-2" style="border-color:${p.borderLight};">
+                    <span class="text-xs" style="color:${p.secondary};">${row.label}</span>
+                    <span class="text-xs font-bold font-mono truncate" style="color:${p.ink};">${row.value}</span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+            <div class="space-y-2">
+              ${pagerHtml(p, state.subviewPage, totalPages)}
+              <div class="flex items-center justify-center gap-2.5">
+                <button data-action="force-deghost" class="px-3 py-1 rounded-full text-xs font-semibold" style="background:${p.ink}; color:${p.paper};">Full E-Ink Refresh</button>
+                <button data-nav-action="sleep" class="px-3 py-1 rounded-full text-xs border font-medium" style="border-color:${p.ink}; color:${p.ink};">Sleep Device</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderKoReaderBuiltinsSubview(p) {
+        const perPage = state.landscape ? 4 : 7;
+        const totalPages = Math.max(1, Math.ceil(KOREADER_BUILTINS.length / perPage));
+        state.subviewPage = Math.max(1, Math.min(totalPages, state.subviewPage));
+        const slice = KOREADER_BUILTINS.slice((state.subviewPage - 1) * perPage, state.subviewPage * perPage);
+
+        return `
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              ${subviewHeaderHtml(p, "KOReader Built-in Options")}
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${slice.map(item => settingsRowHtml(p, `data-nav-action="${item.id}"`, item.title, item.sub, item.pill, false, true)).join("")}
+              </div>
+            </div>
+            ${pagerHtml(p, state.subviewPage, totalPages)}
+          </div>
+        `;
+      }
+
+      function renderGeneralSubview(p) {
+        const flashLabel = state.settings.flashEveryN === 0 ? "Manual" : `Every ${state.settings.flashEveryN}`;
+        return `
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              ${subviewHeaderHtml(p, "General & E-Ink")}
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${settingsRowHtml(p, 'data-setting="launchOnStart"', "Launch AeraOS on Startup", "Open AeraOS Home instead of file list", state.settings.launchOnStart ? "ON" : "OFF", state.settings.launchOnStart)}
+                ${settingsRowHtml(p, 'data-setting="zenLockRoot"', "Zen Lock Library Root", "Keep browsing inside books directory", state.settings.zenLockRoot ? "LOCKED" : "OPEN", state.settings.zenLockRoot)}
+                ${settingsRowHtml(p, 'data-setting="minimalReader"', "Minimalist Reader Overlay", "Tap center inside a book for Zen HUD", state.settings.minimalReader ? "ON" : "OFF", state.settings.minimalReader)}
+                ${settingsRowHtml(p, 'data-setting="dailyGoalMins"', "Daily Reading Goal", "Target minutes shown on Home", `${state.settings.dailyGoalMins} min`, true)}
+                ${settingsRowHtml(p, 'data-setting="showQuote"', "Show Daily Quote", "Tap-to-cycle quote card on Home", state.settings.showQuote ? "ON" : "OFF", state.settings.showQuote)}
+                ${settingsRowHtml(p, 'data-setting="showStats"', "Show 7-Day Stats Strip", "Streak and weekly sparkline on Home", state.settings.showStats ? "ON" : "OFF", state.settings.showStats)}
+                ${settingsRowHtml(p, 'data-setting="flashEveryN"', "Anti-Ghost Full Flash", "Automatic full waveform clear cadence", flashLabel, false)}
+              </div>
             </div>
           </div>
         `;
@@ -739,61 +946,63 @@
           }
         });
 
+        const perPage = state.landscape ? 4 : (isNav ? 7 : 6);
+        const totalPages = Math.max(1, Math.ceil(ordered.length / perPage));
+        state.subviewPage = Math.max(1, Math.min(totalPages, state.subviewPage));
+        const slice = ordered.slice((state.subviewPage - 1) * perPage, state.subviewPage * perPage);
+
         return `
-          <div class="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <button data-action="settings-back" class="px-2.5 py-1 rounded-full border text-xs font-medium"
-                      style="border-color:${p.ink}; color:${p.ink};">← Back</button>
-              <span class="text-xs font-bold" style="color:${p.ink};">${isNav ? "Customize Nav Bar" : "Customize Quick Controls"}</span>
-              <button data-action="${isNav ? "reset-nav" : "reset-qc"}" class="px-2.5 py-1 rounded-full border text-xs"
-                      style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">Reset</button>
-            </div>
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              ${subviewHeaderHtml(p, isNav ? "Customize Nav Bar" : "Customize Quick Controls", `<button data-action="${isNav ? "reset-nav" : "reset-qc"}" class="px-2.5 py-1 rounded-full border text-xs" style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">Reset</button>`)}
 
-            ${!isNav ? `
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button data-setting="qcShowBrightness" class="px-2.5 py-1 rounded-full border text-xs font-medium"
-                        style="border-color:${p.ink}; background:${state.settings.qcShowBrightness ? p.ink : p.paper}; color:${state.settings.qcShowBrightness ? p.paper : p.ink};">
-                  Brightness: ${state.settings.qcShowBrightness ? "ON" : "OFF"}
-                </button>
-                <button ${state.hardware.supportsWarmth ? 'data-setting="qcShowWarmth"' : ""} class="px-2.5 py-1 rounded-full border text-xs font-medium ${state.hardware.supportsWarmth ? '' : 'opacity-45'}"
-                        style="border-color:${p.ink}; background:${(state.settings.qcShowWarmth && state.hardware.supportsWarmth) ? p.ink : p.paper}; color:${(state.settings.qcShowWarmth && state.hardware.supportsWarmth) ? p.paper : p.ink};">
-                  Warmth: ${state.hardware.supportsWarmth ? (state.settings.qcShowWarmth ? "ON" : "OFF") : "N/A"}
-                </button>
-                <button data-setting="qcShowPresets" class="px-2.5 py-1 rounded-full border text-xs font-medium"
-                        style="border-color:${p.ink}; background:${state.settings.qcShowPresets ? p.ink : p.paper}; color:${state.settings.qcShowPresets ? p.paper : p.ink};">
-                  Presets: ${state.settings.qcShowPresets ? "ON" : "OFF"}
-                </button>
+              ${!isNav ? `
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button data-setting="qcShowBrightness" class="px-2.5 py-0.5 rounded-full border text-xs font-medium"
+                          style="border-color:${p.ink}; background:${state.settings.qcShowBrightness ? p.ink : p.paper}; color:${state.settings.qcShowBrightness ? p.paper : p.ink};">
+                    Brightness: ${state.settings.qcShowBrightness ? "ON" : "OFF"}
+                  </button>
+                  <button ${state.hardware.supportsWarmth ? 'data-setting="qcShowWarmth"' : ""} class="px-2.5 py-0.5 rounded-full border text-xs font-medium ${state.hardware.supportsWarmth ? '' : 'opacity-45'}"
+                          style="border-color:${p.ink}; background:${(state.settings.qcShowWarmth && state.hardware.supportsWarmth) ? p.ink : p.paper}; color:${(state.settings.qcShowWarmth && state.hardware.supportsWarmth) ? p.paper : p.ink};">
+                    Warmth: ${state.hardware.supportsWarmth ? (state.settings.qcShowWarmth ? "ON" : "OFF") : "N/A"}
+                  </button>
+                  <button data-setting="qcShowPresets" class="px-2.5 py-0.5 rounded-full border text-xs font-medium"
+                          style="border-color:${p.ink}; background:${state.settings.qcShowPresets ? p.ink : p.paper}; color:${state.settings.qcShowPresets ? p.paper : p.ink};">
+                    Presets: ${state.settings.qcShowPresets ? "ON" : "OFF"}
+                  </button>
+                </div>
+              ` : ""}
+
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${slice.map(({ item, enabled }) => {
+                  const pos = activeIds.indexOf(item.id);
+                  const title = isNav ? item.label : (item.qcLabel || item.label);
+                  return `
+                    <div class="px-3 py-2 flex items-center justify-between gap-2" style="border-color:${p.borderLight};">
+                      <div class="min-w-0">
+                        <div class="text-xs font-semibold truncate" style="color:${p.ink};">${title}</div>
+                        <div class="text-[11px] truncate" style="color:${p.secondary};">${item.subtitle}</div>
+                      </div>
+                      <div class="flex items-center gap-1 shrink-0">
+                        ${enabled && pos > 0 ? `
+                          <button data-move="${mode}:${item.id}:-1" class="px-2 py-0.5 rounded-full border text-xs"
+                                  style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">↑</button>
+                        ` : ""}
+                        ${enabled && pos < activeIds.length - 1 ? `
+                          <button data-move="${mode}:${item.id}:1" class="px-2 py-0.5 rounded-full border text-xs"
+                                  style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">↓</button>
+                        ` : ""}
+                        <button data-toggle-item="${mode}:${item.id}" class="px-2.5 py-0.5 rounded-full border text-xs font-mono font-semibold"
+                                style="border-color:${p.ink}; background:${enabled ? p.ink : p.paper}; color:${enabled ? p.paper : p.ink};">
+                          ${enabled ? "ON" : "ADD"}
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
               </div>
-            ` : ""}
-
-            <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
-              ${ordered.map(({ item, enabled }) => {
-                const pos = activeIds.indexOf(item.id);
-                const title = isNav ? item.label : (item.qcLabel || item.label);
-                return `
-                  <div class="px-3 py-2 flex items-center justify-between gap-2" style="border-color:${p.borderLight};">
-                    <div class="min-w-0">
-                      <div class="text-xs font-semibold truncate" style="color:${p.ink};">${title}</div>
-                      <div class="text-xs truncate" style="color:${p.secondary};">${item.subtitle}</div>
-                    </div>
-                    <div class="flex items-center gap-1 shrink-0">
-                      ${enabled && pos > 0 ? `
-                        <button data-move="${mode}:${item.id}:-1" class="px-2 py-0.5 rounded-full border text-xs"
-                                style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">↑</button>
-                      ` : ""}
-                      ${enabled && pos < activeIds.length - 1 ? `
-                        <button data-move="${mode}:${item.id}:1" class="px-2 py-0.5 rounded-full border text-xs"
-                                style="border-color:${p.borderLight}; background:${p.subtle}; color:${p.ink};">↓</button>
-                      ` : ""}
-                      <button data-toggle-item="${mode}:${item.id}" class="px-2.5 py-0.5 rounded-full border text-xs font-mono font-semibold"
-                              style="border-color:${p.ink}; background:${enabled ? p.ink : p.paper}; color:${enabled ? p.paper : p.ink};">
-                        ${enabled ? "ON" : "ADD"}
-                      </button>
-                    </div>
-                  </div>
-                `;
-              }).join("")}
             </div>
+            ${pagerHtml(p, state.subviewPage, totalPages, `${activeIds.length} active`)}
           </div>
         `;
       }
@@ -802,50 +1011,33 @@
         if (state.settingsSubview === "nav" || state.settingsSubview === "qc") {
           return renderCustomizerSubview(p, state.settingsSubview);
         }
-
-        const flashLabel = state.settings.flashEveryN === 0 ? "Manual" : `Every ${state.settings.flashEveryN}`;
-        const row = (attr, title, sub, pill, filled) => `
-          <button ${attr} class="w-full px-3 py-2 flex items-center justify-between gap-3 text-left">
-            <div class="min-w-0">
-              <div class="text-xs font-semibold" style="color:${p.ink};">${title}</div>
-              <div class="text-xs truncate" style="color:${p.secondary};">${sub}</div>
-            </div>
-            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold shrink-0 border"
-                  style="background:${filled ? p.ink : p.paper}; color:${filled ? p.paper : p.ink}; border-color:${p.ink};">
-              ${pill}
-            </span>
-          </button>
-        `;
+        if (state.settingsSubview === "appearance") return renderAppearanceSubview(p);
+        if (state.settingsSubview === "device") return renderDeviceSubview(p);
+        if (state.settingsSubview === "koreader") return renderKoReaderBuiltinsSubview(p);
+        if (state.settingsSubview === "general") return renderGeneralSubview(p);
 
         return `
-          <div class="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
-            <div class="text-xs font-mono uppercase tracking-wider" style="color:${p.muted};">Startup & Zen Mode</div>
-            <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
-              ${row('data-setting="launchOnStart"', "Launch PaperOS on Startup", "Open Zen Home automatically instead of file list", state.settings.launchOnStart ? "ON" : "OFF", state.settings.launchOnStart)}
-              ${row('data-setting="zenLockRoot"', "Zen Lock Library Root", "Prevent browsing above your books directory", state.settings.zenLockRoot ? "LOCKED" : "OPEN", state.settings.zenLockRoot)}
-              ${row('data-setting="minimalReader"', "Minimalist Reader Overlay", "Tap center inside a book for Zen HUD", state.settings.minimalReader ? "ON" : "OFF", state.settings.minimalReader)}
-            </div>
-
-            <div class="text-xs font-mono uppercase tracking-wider" style="color:${p.muted};">Customize Interface</div>
-            <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
-              ${row('data-action="open-subview-nav"', "Customize Bottom Nav Bar", "Toggle, reorder tabs & add .koplugin actions", `${state.settings.navItems.length} items ›`, false)}
-              ${row('data-action="open-subview-qc"', "Customize Quick Controls", "Choose tiles, .koplugin actions, sliders & presets", `${state.settings.qcTiles.length} tiles ›`, false)}
-            </div>
-
-            <div class="text-xs font-mono uppercase tracking-wider" style="color:${p.muted};">Dashboard, Covers & E-Ink</div>
-            <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
-              ${row('data-setting="dailyGoalMins"', "Daily Reading Goal", "Target minutes shown on Home Dashboard", `${state.settings.dailyGoalMins} min`, true)}
-              ${row('data-setting="showQuote"', "Show Daily Quote", "Display tap-to-cycle quote card on Home", state.settings.showQuote ? "ON" : "OFF", state.settings.showQuote)}
-              ${row('data-setting="showStats"', "Show 7-Day Stats Strip", "Display streak and weekly sparkline on Home", state.settings.showStats ? "ON" : "OFF", state.settings.showStats)}
-              ${row('data-setting="defaultLibraryView"', "Default Library View", "Choose rounded cover Grid or compact List", state.settings.defaultLibraryView === "grid" ? "Grid" : "List", false)}
-              ${row('data-setting="coverFit"', "Book Cover Image Fit", "Fit whole cover inside frame or Fill & crop", state.settings.coverFit === "fill" ? "Fill" : "Fit", state.settings.coverFit === "fill")}
-              ${row('data-setting="flashEveryN"', "Anti-Ghost Full Flash", "Automatic full waveform clear cadence", flashLabel, false)}
+          <div class="flex-1 overflow-hidden px-4 py-3 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              <div class="text-xs font-mono uppercase tracking-wider" style="color:${p.muted};">AeraOS Settings</div>
+              <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+                ${settingsRowHtml(p, 'data-action="open-subview:appearance"', "Appearance: Fonts & Wallpapers", `${UI_FONT_LABELS[state.settings.uiFont]} · ${WALLPAPER_LABELS[state.settings.wallpaper]}`, "Open ›", false)}
+                ${settingsRowHtml(p, 'data-action="open-subview:device"', "Device Properties", "Hardware model, screen DPI, battery & specs", "Inspect ›", false)}
+                ${settingsRowHtml(p, 'data-action="open-subview:koreader"', "KOReader Built-in Options", "History, Collections, OPDS, Calibre, Stats & Menu", "14 tools ›", false)}
+                ${settingsRowHtml(p, 'data-action="open-subview:nav"', "Customize Bottom Nav Bar", "Toggle, reorder tabs & add .koplugin actions", `${state.settings.navItems.length} items ›`, false)}
+                ${settingsRowHtml(p, 'data-action="open-subview:qc"', "Customize Quick Controls", "Choose tiles, .koplugin actions, sliders & presets", `${state.settings.qcTiles.length} tiles ›`, false)}
+                ${settingsRowHtml(p, 'data-action="open-subview:general"', "General & E-Ink Preferences", "Startup, Zen Lock, reading goal & flash cadence", "Configure ›", false)}
+              </div>
             </div>
 
             <div class="flex items-center justify-center gap-2.5 pt-1">
+              <button data-nav-action="classic" class="px-3.5 py-1.5 rounded-full text-xs border font-medium"
+                      style="border-color:${p.ink}; color:${p.ink};">
+                Open Classic KOReader
+              </button>
               <button data-action="force-deghost" class="px-3.5 py-1.5 rounded-full text-xs font-semibold"
                       style="background:${p.ink}; color:${p.paper};">
-                Trigger Full E-Ink Refresh
+                Full E-Ink Refresh
               </button>
             </div>
           </div>
@@ -986,7 +1178,7 @@
 
         return `
           <div data-action="close-controls-backdrop" class="absolute inset-0 z-20 flex flex-col items-center pt-3 px-3" style="background:rgba(0,0,0,0.12);">
-            <div data-drawer-stop="1" class="w-full rounded-2xl border-2 p-3.5 space-y-3 shadow-xl max-h-[92%] overflow-y-auto"
+            <div data-drawer-stop="1" class="w-full rounded-2xl border-2 p-3.5 space-y-3 shadow-xl overflow-hidden"
                  style="border-color:${p.ink}; background:${p.paper};">
               <div class="flex items-center justify-between pb-2 border-b gap-2" style="border-color:${p.borderLight};">
                 <span class="text-sm font-bold" style="color:${p.ink};">Quick Controls</span>
@@ -1090,7 +1282,8 @@
         if (nextIdx >= 0 && nextIdx < tabs.length) {
           state.activeTab = tabs[nextIdx];
           state.settingsSubview = null;
-          render("ui", `PaperOSShell:switchTab("${state.activeTab}")`);
+          state.subviewPage = 1;
+          render("ui", `AeraOSShell:switchTab("${state.activeTab}")`);
           return true;
         }
         return false;
@@ -1126,8 +1319,20 @@
           state.readingBookId = null;
           state.readerOverlayOpen = false;
           state.settingsSubview = null;
+          state.subviewPage = 1;
           state.activeTab = id;
-          render("ui", `PaperOSShell:switchTab("${id}")`);
+          render("ui", `AeraOSShell:switchTab("${id}")`);
+          return;
+        }
+        if (id === "device_info" || id === "ko_builtins" || id === "appearance") {
+          const map = { device_info: "device", ko_builtins: "koreader", appearance: "appearance" };
+          state.quickControlsOpen = false;
+          state.readingBookId = null;
+          state.readerOverlayOpen = false;
+          state.activeTab = "settings";
+          state.settingsSubview = map[id];
+          state.subviewPage = 1;
+          render("ui", `SettingsView:open("${state.settingsSubview}")`);
           return;
         }
         if (id === "controls") {
@@ -1141,7 +1346,7 @@
           if (sorted[0]) {
             state.readingBookId = sorted[0].id;
             state.readerOverlayOpen = false;
-            render("ui", `PaperOS:openBook("${sorted[0].title}")`);
+            render("ui", `AeraOS:openBook("${sorted[0].title}")`);
           }
           return;
         }
@@ -1149,11 +1354,11 @@
           state.quickControlsOpen = false;
           state.readerOverlayOpen = false;
           state.modalAction = {
-            kind: "KOReader System",
+            kind: "KOReader Built-in",
             title: id === "classic" ? "Classic File Browser" : "Classic KOReader Menu",
             desc: "In KOReader, this exits/overlays into the standard KOReader file browser or menu."
           };
-          render("ui", id === "classic" ? "PaperOS:closeHome()" : "ReaderMenu:onShowMenu()");
+          render("ui", id === "classic" ? "AeraOS:closeHome()" : "ReaderMenu:onShowMenu()");
           return;
         }
         if (id === "wifi") {
@@ -1178,7 +1383,7 @@
         }
         if (id === "zenlock") {
           state.settings.zenLockRoot = !state.settings.zenLockRoot;
-          render("fast", "PaperOS:toggleSetting('zen_lock_root')");
+          render("fast", "AeraOS:toggleSetting('zen_lock_root')");
           return;
         }
         if (id === "deghost") {
@@ -1187,7 +1392,7 @@
         }
         if (id === "cover_fit") {
           state.settings.coverFit = state.settings.coverFit === "fill" ? "fit" : "fill";
-          render("ui", `PaperOS:setSetting("cover_fit", "${state.settings.coverFit}")`);
+          render("ui", `AeraOS:setSetting("cover_fit", "${state.settings.coverFit}")`);
           return;
         }
         if (id === "auto_warmth") {
@@ -1211,7 +1416,7 @@
           state.modalAction = {
             kind: "KOReader Event: Suspend",
             title: "Device Sleep / Suspend",
-            desc: "Sends UIManager:sendEvent(Event:new('Suspend')) to put the e-reader to sleep."
+            desc: `Sends UIManager:sendEvent(Event:new("Suspend")). Screensaver mode: ${SLEEP_WALLPAPER_LABELS[state.settings.sleepWallpaper]}.`
           };
           render("ui", "UIManager:sendEvent('Suspend')");
           return;
@@ -1270,7 +1475,7 @@
             if (book.currentPage === 0) book.currentPage = 1;
             state.readingBookId = id;
             state.readerOverlayOpen = false;
-            render("ui", `PaperOS:openBook("${book.title}")`);
+            render("ui", `AeraOS:openBook("${book.title}")`);
           }
           return;
         }
@@ -1297,7 +1502,7 @@
           const targetIdx = idx + delta;
           if (idx >= 0 && targetIdx >= 0 && targetIdx < list.length) {
             [list[idx], list[targetIdx]] = [list[targetIdx], list[idx]];
-            render("fast", `${mode === "nav" ? "PaperOS:moveNavItem" : "PaperOS:moveQcTile"}("${id}", ${delta})`);
+            render("fast", `${mode === "nav" ? "AeraOS:moveNavItem" : "AeraOS:moveQcTile"}("${id}", ${delta})`);
           }
           return;
         }
@@ -1312,7 +1517,7 @@
           } else {
             list.push(id);
           }
-          render("fast", `${mode === "nav" ? "PaperOS:toggleNavItem" : "PaperOS:toggleQcTile"}("${id}")`);
+          render("fast", `${mode === "nav" ? "AeraOS:toggleNavItem" : "AeraOS:toggleQcTile"}("${id}")`);
           return;
         }
 
@@ -1329,6 +1534,15 @@
             state.library.viewMode = state.settings.defaultLibraryView;
           } else if (s === "coverFit") {
             state.settings.coverFit = state.settings.coverFit === "fill" ? "fit" : "fill";
+          } else if (s === "uiFont") {
+            const order = ["sans", "serif", "compact"];
+            state.settings.uiFont = order[(order.indexOf(state.settings.uiFont) + 1) % order.length];
+          } else if (s === "wallpaper") {
+            const order = ["none", "dots", "grid", "waves"];
+            state.settings.wallpaper = order[(order.indexOf(state.settings.wallpaper) + 1) % order.length];
+          } else if (s === "sleepWallpaper") {
+            const order = ["cover", "random_image", "message", "disable"];
+            state.settings.sleepWallpaper = order[(order.indexOf(state.settings.sleepWallpaper) + 1) % order.length];
           } else {
             state.settings[s] = !state.settings[s];
           }
@@ -1385,25 +1599,31 @@
           state.readerOverlayOpen = false;
           state.activeTab = "settings";
           state.settingsSubview = "qc";
+          state.subviewPage = 1;
           render("ui", "SettingsView:open('qc')");
-        } else if (act === "open-subview-nav") {
-          state.settingsSubview = "nav";
-          render("ui", "SettingsView:open('nav')");
-        } else if (act === "open-subview-qc") {
-          state.settingsSubview = "qc";
-          render("ui", "SettingsView:open('qc')");
+        } else if (act && act.startsWith("open-subview:")) {
+          state.settingsSubview = act.split(":")[1];
+          state.subviewPage = 1;
+          render("ui", `SettingsView:open("${state.settingsSubview}")`);
         } else if (act === "settings-back") {
           state.settingsSubview = null;
+          state.subviewPage = 1;
           render("ui", "SettingsView:back()");
+        } else if (act === "subview-prev") {
+          state.subviewPage = Math.max(1, state.subviewPage - 1);
+          render("ui", "SettingsView:prevPage()");
+        } else if (act === "subview-next") {
+          state.subviewPage += 1;
+          render("ui", "SettingsView:nextPage()");
         } else if (act === "reset-nav") {
           state.settings.navItems = [...DEFAULT_NAV_ITEMS];
-          render("fast", "PaperOS:resetNavItems()");
+          render("fast", "AeraOS:resetNavItems()");
         } else if (act === "reset-qc") {
           state.settings.qcTiles = [...DEFAULT_QC_TILES];
           state.settings.qcShowBrightness = true;
           state.settings.qcShowWarmth = true;
           state.settings.qcShowPresets = true;
-          render("fast", "PaperOS:resetQuickControls()");
+          render("fast", "AeraOS:resetQuickControls()");
         } else if (act === "next-quote") {
           state.quoteIndex = (state.quoteIndex + 1) % QUOTES.length;
           render("fast", "HomeView:nextQuote()");
@@ -1444,7 +1664,7 @@
           state.readingBookId = null;
           state.readerOverlayOpen = false;
           state.activeTab = "home";
-          render("ui", "PaperOS:showHome()");
+          render("ui", "AeraOS:showHome()");
         } else if (act === "classic-menu") {
           executeAction("classic_menu", false);
         } else if (act === "font-inc") {
@@ -1526,7 +1746,7 @@
       document.getElementById("hw-prev-btn").addEventListener("click", () => turnReaderPage(-1));
       document.getElementById("hw-next-btn").addEventListener("click", () => turnReaderPage(1));
 
-      render("ui", "PaperOSShell:init()");
+      render("ui", "AeraOSShell:init()");
     })();
   </script>
 </body>

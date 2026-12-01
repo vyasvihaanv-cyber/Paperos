@@ -14,7 +14,16 @@ local Theme = {
     surface_subtle = Blitbuffer.COLOR_GRAY_E or Blitbuffer.gray(0.93),
     border_light = Blitbuffer.COLOR_GRAY_D or Blitbuffer.gray(0.86),
     border_strong = Blitbuffer.COLOR_BLACK,
+    ui_font = "sans", -- "sans" | "serif" | "compact"
 }
+
+function Theme:applySettings(settings)
+    if settings and settings.ui_font then
+        self.ui_font = settings.ui_font
+    else
+        self.ui_font = "sans"
+    end
+end
 
 --- Scale a logical pixel value using KOReader's live screen DPI helper.
 function Theme:s(px)
@@ -26,25 +35,33 @@ function Theme:screenSize()
     return Screen:getWidth(), Screen:getHeight()
 end
 
---- Guaranteed KOReader virtual font aliases (Point sizes are scaled by Font:getFace).
+--- Guaranteed KOReader virtual font aliases honoring active AeraOS ui_font preference.
 function Theme:serifBold(size)
-    return Font:getFace("tfont", size or 18)
+    local delta = (self.ui_font == "compact") and -1 or 0
+    return Font:getFace("tfont", math.max(9, (size or 18) + delta))
 end
 
 function Theme:serif(size)
-    return Font:getFace("cfont", size or 15)
+    local delta = (self.ui_font == "compact") and -1 or 0
+    return Font:getFace("cfont", math.max(9, (size or 15) + delta))
 end
 
 function Theme:sansBold(size)
-    return Font:getFace("tfont", size or 16)
+    local delta = (self.ui_font == "compact") and -1 or 0
+    local face = (self.ui_font == "serif") and "cfont" or "tfont"
+    return Font:getFace(face, math.max(9, (size or 16) + delta))
 end
 
 function Theme:sans(size)
-    return Font:getFace("cfont", size or 14)
+    local delta = (self.ui_font == "compact") and -1 or 0
+    local face = (self.ui_font == "serif") and "cfont" or "ffont"
+    return Font:getFace(face, math.max(9, (size or 14) + delta))
 end
 
 function Theme:small(size)
-    return Font:getFace("smallinfofont", size or 12)
+    local delta = (self.ui_font == "compact") and -1 or 0
+    local face = (self.ui_font == "serif") and "cfont" or "smallinfofont"
+    return Font:getFace(face, math.max(8, (size or 12) + delta))
 end
 
 function Theme:radiusCard()

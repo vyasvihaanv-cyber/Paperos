@@ -245,4 +245,81 @@ function Hardware:toggleRotation()
     return next_mode
 end
 
+function Hardware:getSleepWallpaper()
+    if G_reader_settings and G_reader_settings.readSetting then
+        local v = G_reader_settings:readSetting("screensaver_type")
+        if v == "cover" or v == "random_image" or v == "message" or v == "disable" then
+            return v
+        end
+    end
+    return "cover"
+end
+
+function Hardware:setSleepWallpaper(mode)
+    if G_reader_settings and G_reader_settings.saveSetting then
+        G_reader_settings:saveSetting("screensaver_type", mode)
+        return true
+    end
+    return false
+end
+
+function Hardware:getDeviceProperties(settings)
+    local bat = self:getBattery()
+    local fl = self:getFrontlight()
+    local w = self:getWarmth()
+
+    local model = Device.model or "KOReader Device"
+    local platform = "E-Reader / Desktop"
+    pcall(function()
+        if Device.isKobo and Device:isKobo() then
+            platform = "Kobo Linux"
+        elseif Device.isKindle and Device:isKindle() then
+            platform = "Kindle Linux"
+        elseif Device.isPocketBook and Device:isPocketBook() then
+            platform = "PocketBook"
+        elseif Device.isAndroid and Device:isAndroid() then
+            platform = "Android"
+        end
+    end)
+
+    local dpi = 300
+    pcall(function()
+        if Screen.getDPI then
+            dpi = Screen:getDPI() or 300
+        end
+    end)
+
+    local sw = Screen.getWidth and Screen:getWidth() or 1072
+    local sh = Screen.getHeight and Screen:getHeight() or 1448
+
+    local ko_version = "KOReader"
+    local ver_mod = safe_require("version")
+    if ver_mod and ver_mod.getCurrentRevision then
+        local ok_v, rev = pcall(function() return ver_mod:getCurrentRevision() end)
+        if ok_v and rev and rev ~= "" then
+            ko_version = tostring(rev)
+        end
+    end
+
+    local root_dir = (settings and settings.home_dir)
+        or (G_reader_settings and G_reader_settings:readSetting("home_dir"))
+        or Device.home_dir
+        or "/"
+
+    return {
+        { label = "OS Shell", value = "AeraOS v1.1.0" },
+        { label = "Device Model", value = tostring(model) },
+        { label = "Platform", value = platform },
+        { label = "Display", value = string.format("%d x %d px (%d DPI)", sw, sh, dpi) },
+        { label = "Orientation", value = self:isLandscape() and "Landscape" or "Portrait" },
+        { label = "Battery", value = string.format("%d%%%s", bat.percent, bat.charging and " (Charging)" or "") },
+        { label = "Frontlight", value = fl.supported and string.format("%s (%d%%)", fl.on and "On" or "Off", fl.pct) or "Not Supported" },
+        { label = "Color Warmth", value = w.supported and string.format("Supported (%d%%)", w.pct) or "Not Supported" },
+        { label = "Wi-Fi Radio", value = self:isWifiOn() and "Connected" or "Off" },
+        { label = "Display Mode", value = self:isNightMode() and "Night (Inverted)" or "Daylight Ink" },
+        { label = "KOReader", value = ko_version },
+        { label = "Library Root", value = tostring(root_dir) },
+    }
+end
+
 return Hardware

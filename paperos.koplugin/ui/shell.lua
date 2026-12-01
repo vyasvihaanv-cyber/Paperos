@@ -26,9 +26,9 @@ local PaperOSShell = InputContainer:extend{
 }
 
 local TAB_TITLES = {
-    home = "PaperOS",
+    home = "AeraOS",
     library = "Library",
-    settings = "Zen Settings",
+    settings = "AeraOS Settings",
 }
 
 function PaperOSShell:init()
@@ -119,6 +119,7 @@ function PaperOSShell:switchAdjacentTab(delta)
 end
 
 function PaperOSShell:rebuild(skip_refresh)
+    Theme:applySettings(self.plugin and self.plugin.settings)
     local sw, sh = Theme:screenSize()
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
 
@@ -129,7 +130,7 @@ function PaperOSShell:rebuild(skip_refresh)
     local header = Components.HeaderBar{
         width = sw,
         height = header_h,
-        title = TAB_TITLES[self.active_tab] or "PaperOS",
+        title = TAB_TITLES[self.active_tab] or "AeraOS",
     }
 
     local body

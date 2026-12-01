@@ -571,23 +571,41 @@ function M.run(plugin_root)
     local m = Refresh:ui(plugin.shell, plugin.shell.dimen, plugin.settings)
     assert(m == "flashui", "Refresh governor should emit flashui on 12th transition")
 
-    -- 4. Test SettingsView & customizer subviews ("nav" and "qc")
+    -- 4. Test SettingsView & all subviews ("appearance", "device", "koreader", "general", "nav", "qc")
+    assert(meta.fullname == "AeraOS", "OS fullname should be AeraOS")
+    plugin.shell:switchTab("home")
+    assert(has_text(plugin.shell[1], "AeraOS"), "HeaderBar should show AeraOS title")
+
+    for _, wp in ipairs({ "none", "dots", "grid", "waves" }) do
+        plugin:setSetting("wallpaper", wp)
+        plugin.shell:rebuild()
+        plugin.shell:paintTo({}, 0, 0)
+    end
+    for _, uf in ipairs({ "sans", "serif", "compact" }) do
+        plugin:setSetting("ui_font", uf)
+        plugin.shell:rebuild()
+        plugin.shell:paintTo({}, 0, 0)
+    end
+    Hardware:setSleepWallpaper("random_image")
+    assert(Hardware:getSleepWallpaper() == "random_image", "Sleep wallpaper setting mismatch")
+    local props = Hardware:getDeviceProperties(plugin.settings)
+    assert(#props >= 10 and props[1].value:match("AeraOS"), "Device properties should include AeraOS info")
+
     plugin.shell:switchTab("settings")
     plugin.shell:paintTo({}, 0, 0)
-    plugin.shell.settings_subview = "nav"
-    plugin.shell:rebuild()
-    plugin.shell:paintTo({}, 0, 0)
-    plugin.shell.settings_subview = "qc"
-    plugin.shell:rebuild()
-    plugin.shell:paintTo({}, 0, 0)
+    for _, sv in ipairs({ "appearance", "device", "koreader", "general", "nav", "qc" }) do
+        plugin.shell.settings_subview = sv
+        plugin.shell:rebuild()
+        plugin.shell:paintTo({}, 0, 0)
+    end
     plugin.shell.settings_subview = nil
     plugin:setSetting("daily_goal_mins", 45)
     assert(plugin.settings.daily_goal_mins == 45, "Setting update failed")
 
-    -- 5. Test ReaderOverlay (verify NO Controls button inside book HUD) & openBook
+    -- 5. Test ReaderOverlay (verify NO Controls button inside book HUD + Serif/Sans toggle) & openBook
     plugin:openBook("/books/book1.epub")
     assert(opened_book_path == "/books/book1.epub", "openBook did not launch ReaderUI")
-    assert(plugin.shell == nil, "PaperOS shell should close when opening a book")
+    assert(plugin.shell == nil, "AeraOS shell should close when opening a book")
 
     local reader_plugin = PaperOS:new{
         ui = {
@@ -599,6 +617,7 @@ function M.run(plugin_root)
     local overlay = reader_plugin:showReaderOverlay()
     overlay:paintTo({}, 0, 0)
     assert(not has_text(overlay[1], "Controls"), "ReaderOverlay must NOT show Controls button inside book")
+    assert(has_text(overlay[1], "Serif") or has_text(overlay[1], "Sans"), "ReaderOverlay should have Serif/Sans font toggle")
     local ov_taps = find_tapables(overlay[1])
     assert(#ov_taps >= 12, "ReaderOverlay should have interactive scrubber & font controls")
     overlay:closeOverlay()

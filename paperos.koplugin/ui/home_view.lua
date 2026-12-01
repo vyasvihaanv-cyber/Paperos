@@ -5,6 +5,7 @@ local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local LeftContainer = require("ui/widget/container/leftcontainer")
 local LineWidget = require("ui/widget/linewidget")
+local OverlapGroup = require("ui/widget/overlapgroup")
 local RightContainer = require("ui/widget/container/rightcontainer")
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
@@ -337,16 +338,31 @@ function HomeView.build(shell, content_w, content_h)
         table.insert(sections, quote_card)
     end
 
-    return FrameContainer:new{
+    local fg_content = FrameContainer:new{
         bordersize = 0,
         padding_top = Theme:s(10),
         padding_left = pad_x,
         padding_right = pad_x,
         padding_bottom = Theme:s(8),
-        background = Theme.paper,
+        background = (not settings.wallpaper or settings.wallpaper == "none") and Theme.paper or nil,
         CenterContainer:new{
             dimen = Geom:new{ w = inner_w, h = content_h - Theme:s(18) },
             sections,
+        },
+    }
+
+    if not settings.wallpaper or settings.wallpaper == "none" then
+        return fg_content
+    end
+
+    return FrameContainer:new{
+        bordersize = 0,
+        padding = 0,
+        background = Theme.paper,
+        OverlapGroup:new{
+            dimen = Geom:new{ w = content_w, h = content_h },
+            Components.WallpaperLayer(settings.wallpaper, content_w, content_h),
+            fg_content,
         },
     }
 end

@@ -138,14 +138,25 @@ function ReaderOverlay:buildUI()
     }
 
     -- Bottom Floating Zen Card
+    local cur_font = (self.plugin and self.plugin.settings and self.plugin.settings.reader_font_family == "sans") and "Sans" or "Serif"
     local font_row = HorizontalGroup:new{
         align = "center",
-        TextWidget:new{
-            text = "Font Size:",
-            face = Theme:small(11),
-            fgcolor = Theme.ink_secondary,
+        Components.PillBadge{
+            text = cur_font,
+            font_size = 11,
+            pad_v = 3,
+            pad_h = 8,
+            on_tap = function()
+                if self.plugin then
+                    local next_f = (cur_font == "Serif") and "sans" or "serif"
+                    self.plugin:setSetting("reader_font_family", next_f)
+                    UIManager:sendEvent(Event:new("SetFont", next_f == "serif" and "Noto Serif" or "Noto Sans"))
+                end
+                self:buildUI()
+                Refresh:ui(self, self.bottom_bar.dimen, self.plugin and self.plugin.settings)
+            end,
         },
-        HorizontalSpan:new{ width = Theme:s(8) },
+        HorizontalSpan:new{ width = Theme:s(6) },
         Components.PillBadge{
             text = "A-",
             font_size = 12,

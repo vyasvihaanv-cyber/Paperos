@@ -39,6 +39,9 @@ local DEFAULT_SETTINGS = {
     flash_every_n = 12,
     default_library_view = "grid",
     cover_fit = "fit", -- "fit" | "fill"
+    ui_font = "sans", -- "sans" | "serif" | "compact"
+    wallpaper = "dots", -- "none" | "dots" | "grid" | "waves"
+    reader_font_family = "serif", -- "serif" | "sans"
     nav_items = DEFAULT_NAV_ITEMS,
     qc_tiles = DEFAULT_QC_TILES,
     qc_show_brightness = true,
@@ -196,7 +199,7 @@ function PaperOS:checkPluginConflicts()
         self._warned_conflict = true
         UIManager:show(InfoMessage:new{
             text = string.format(
-                _("PaperOS detected another full-UI plugin (%s). Disable one in Plugin Management to avoid hook conflicts."),
+                _("AeraOS detected another full-UI plugin (%s). Disable one in Plugin Management to avoid hook conflicts."),
                 table.concat(conflicts, ", ")
             ),
             timeout = 5,
@@ -208,13 +211,13 @@ function PaperOS:onDispatcherRegisterActions()
     Dispatcher:registerAction("paperos_home", {
         category = "none",
         event = "PaperOSShowHome",
-        title = _("PaperOS: Open Home"),
+        title = _("AeraOS: Open Home"),
         general = true,
     })
     Dispatcher:registerAction("paperos_quick_controls", {
         category = "none",
         event = "PaperOSShowQuickControls",
-        title = _("PaperOS: Quick Controls"),
+        title = _("AeraOS: Quick Controls"),
         general = true,
     })
 end
@@ -242,14 +245,14 @@ end
 
 function PaperOS:addToMainMenu(menu_items)
     menu_items.paperos_home = {
-        text = _("PaperOS Home"),
+        text = _("AeraOS Home"),
         sorting_hint = "more_tools",
         callback = function()
             self:showHome("home")
         end,
     }
     menu_items.paperos_quick_controls = {
-        text = _("PaperOS Quick Controls"),
+        text = _("AeraOS Quick Controls"),
         sorting_hint = "more_tools",
         callback = function()
             self:showQuickControls()
@@ -257,7 +260,7 @@ function PaperOS:addToMainMenu(menu_items)
     }
     if self.ui and self.ui.document then
         menu_items.paperos_reader_hud = {
-            text = _("PaperOS Reader HUD"),
+            text = _("AeraOS Reader HUD"),
             sorting_hint = "more_tools",
             callback = function()
                 self:showReaderOverlay()
