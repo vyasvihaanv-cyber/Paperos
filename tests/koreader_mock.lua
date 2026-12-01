@@ -870,6 +870,36 @@ function M.run(plugin_root)
     assert(has_text(plugin_host.shell[1], "Storefront"), "Pinned Storefront .koplugin should appear in Bottom Nav Bar")
     plugin_host:closeHome()
 
+    -- 8. Test Screen Rotation triggers SetRotationMode/ScreenResize, resizes widgets, and forces Full Refresh
+    local rot_plugin = PaperOS:new{ ui = { menu = { registerToMainMenu = function() end } } }
+    local rot_qc = rot_plugin:showQuickControls()
+    dirty_calls = {}
+    sent_events = {}
+    local _, rot_mode = Actions:execute("rotation", { plugin = rot_plugin, shell = rot_plugin.shell })
+    assert(rot_mode == "full", "Rotation action must return 'full' refresh mode")
+    assert(Hardware:isLandscape() == true, "Rotation toggle should switch Screen into Landscape")
+    assert(rot_plugin.shell.dimen.w == 1448 and rot_plugin.shell.dimen.h == 1072, "Shell dimen must resize immediately on rotation")
+    local saw_full_all = false
+    for _, dc in ipairs(dirty_calls) do
+        if dc.mode == "full" and dc.widget == "all" then
+            saw_full_all = true
+        end
+    end
+    assert(saw_full_all == true, "Rotation must emit UIManager:setDirty('all', 'full') to refresh screen")
+    local saw_set_rot = false
+    for _, ev in ipairs(sent_events) do
+        if ev.name == "SetRotationMode" then saw_set_rot = true end
+    end
+    assert(saw_set_rot == true, "Rotation must broadcast SetRotationMode event")
+    assert(rot_qc:onScreenResize() == false and rot_qc.dimen.w == 1448, "QuickControls:onScreenResize should rebuild drawer at rotated width")
+    rot_qc:paintTo({}, 0, 0)
+    assert(rot_qc.drawer_frame.dimen ~= nil and rot_qc.drawer_frame.dimen.w == 1448, "QuickControls drawer must paint full rotated width")
+    rot_qc:closeDrawer()
+    -- Toggle back to portrait cleanly
+    Actions:execute("rotation", { plugin = rot_plugin, shell = rot_plugin.shell })
+    assert(Hardware:isLandscape() == false and rot_plugin.shell.dimen.w == 1072, "Second rotation should restore portrait")
+    rot_plugin:closeHome()
+
     print("ALL LUA INTEGRATION TESTS PASSED")
 end
 

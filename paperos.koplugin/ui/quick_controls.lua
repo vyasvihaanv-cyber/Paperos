@@ -313,6 +313,7 @@ function QuickControls:buildUI()
         },
     }
 
+    self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
     self[1] = TopContainer:new{
         dimen = Geom:new{ w = sw, h = sh },
         self.drawer_frame,
@@ -358,6 +359,11 @@ end
 function QuickControls:onShow()
     Refresh:ui(self, function() return self.drawer_frame and self.drawer_frame.dimen or self.dimen end,
         self.plugin and self.plugin.settings)
+end
+
+function QuickControls:onScreenResize()
+    self:refreshDrawer("full")
+    return false
 end
 
 function QuickControls:onCloseWidget()

@@ -240,8 +240,17 @@ function Hardware:toggleRotation()
     local clockwise = Screen.DEVICE_ROTATED_CLOCKWISE or 1
     local next_mode = self:isLandscape() and upright or clockwise
     pcall(function()
-        Screen:setRotationMode(next_mode)
+        UIManager:broadcastEvent(Event:new("SetRotationMode", next_mode))
+        if Screen:getRotationMode() ~= next_mode then
+            Screen:setRotationMode(next_mode)
+            local Geom = safe_require("ui/geometry")
+            local sw = Screen.getWidth and Screen:getWidth() or 1072
+            local sh = Screen.getHeight and Screen:getHeight() or 1448
+            local dimen = Geom and Geom:new{ x = 0, y = 0, w = sw, h = sh } or { x = 0, y = 0, w = sw, h = sh }
+            UIManager:broadcastEvent(Event:new("ScreenResize", dimen))
+        end
     end)
+    Refresh:full("all")
     return next_mode
 end
 

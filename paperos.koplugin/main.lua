@@ -480,6 +480,14 @@ function PaperOS:onResume()
     return false
 end
 
+function PaperOS:onScreenResize()
+    if self.shell then
+        self.shell:rebuild(true)
+        Refresh:full("all")
+    end
+    return false
+end
+
 function PaperOS:showReaderOverlay()
     local overlay = ReaderOverlay:new{
         plugin = self,

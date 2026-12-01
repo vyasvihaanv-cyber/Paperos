@@ -529,8 +529,18 @@ function PaperOSShell:onSuspend()
 end
 
 function PaperOSShell:onScreenResize()
-    self:rebuild()
-    return true
+    self:rebuild(true)
+    Refresh:full("all")
+    return false
+end
+
+function PaperOSShell:onSetRotationMode()
+    local sw, sh = Theme:screenSize()
+    if not self.dimen or self.dimen.w ~= sw or self.dimen.h ~= sh then
+        self:rebuild(true)
+        Refresh:full("all")
+    end
+    return false
 end
 
 function PaperOSShell:onShow()

@@ -1057,7 +1057,11 @@ function Actions:execute(action_id, ctx)
         return true, "fast"
     elseif action_id == "rotation" then
         Hardware:toggleRotation()
-        return true, "ui"
+        if shell and shell.rebuild then
+            shell:rebuild(true)
+        end
+        Refresh:full("all")
+        return true, "full"
     elseif action_id == "zenlock" then
         if plugin then
             plugin:toggleSetting("zen_lock_root")

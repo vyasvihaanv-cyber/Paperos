@@ -642,6 +642,12 @@ function ReaderOverlay:onShow()
     Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
 end
 
+function ReaderOverlay:onScreenResize()
+    self:buildUI()
+    Refresh:full("all")
+    return false
+end
+
 function ReaderOverlay:onCloseWidget()
     Refresh:ui(nil, self.dimen, self.plugin and self.plugin.settings)
 end
