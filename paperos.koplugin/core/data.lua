@@ -8,10 +8,10 @@ local lfs = require("libs/libkoreader-lfs")
 local Data = {
     _cache = {},
     _cache_order = {},
-    _cache_max = 256,
+    _cache_max = 64,
     _cover_cache = {},
     _cover_order = {},
-    _cover_max = 48,
+    _cover_max = 10,
 }
 
 local QUOTES = {
@@ -57,6 +57,16 @@ local function normalize_path(path)
     return p
 end
 
+local function safe_free_bb(bb)
+    if type(bb) == "table" and bb.free then
+        pcall(bb.free, bb)
+    elseif type(bb) == "userdata" then
+        pcall(function()
+            if bb.free then bb:free() end
+        end)
+    end
+end
+
 local function cache_put(key, val)
     if not Data._cache[key] then
         table.insert(Data._cache_order, key)
@@ -71,29 +81,126 @@ end
 function Data:clearCache()
     self._cache = {}
     self._cache_order = {}
+    for _, entry in pairs(self._cover_cache) do
+        if type(entry) == "table" and entry.owned and entry.bb then
+            safe_free_bb(entry.bb)
+        end
+    end
     self._cover_cache = {}
     self._cover_order = {}
 end
 
-local function cover_cache_put(key, val)
+local function cover_cache_put(key, bb, owned)
     if Data._cover_cache[key] == nil then
         table.insert(Data._cover_order, key)
         if #Data._cover_order > Data._cover_max then
             local oldest = table.remove(Data._cover_order, 1)
+            local old_entry = Data._cover_cache[oldest]
+            if type(old_entry) == "table" and old_entry.owned and old_entry.bb then
+                safe_free_bb(old_entry.bb)
+            end
             Data._cover_cache[oldest] = nil
         end
     end
-    Data._cover_cache[key] = (val == nil) and false or val
+    if bb then
+        Data._cover_cache[key] = { bb = bb, owned = owned and true or false }
+    else
+        Data._cover_cache[key] = false
+    end
 end
 
---- Extract or retrieve a cover BlitBuffer for EPUB/PDF/CBZ/etc.
-function Data:getCoverBlitBuffer(filepath)
+local function make_thumbnail_bb(src_bb, target_w, target_h, cover_fit, free_src)
+    if not src_bb then
+        return nil, false
+    end
+    local iw = src_bb.getWidth and src_bb:getWidth() or nil
+    local ih = src_bb.getHeight and src_bb:getHeight() or nil
+    if not iw or not ih or iw <= 0 or ih <= 0 then
+        if free_src then
+            return src_bb, true
+        end
+        return src_bb.copy and src_bb:copy() or src_bb, true
+    end
+
+    local tw = math.min(200, math.max(16, math.floor(target_w or 120)))
+    local th = math.min(280, math.max(16, math.floor(target_h or 170)))
+
+    -- Center-crop first if fill mode is requested
+    local working = src_bb
+    local free_working = free_src
+    if cover_fit == "fill" then
+        local target_ar = tw / th
+        local img_ar = iw / ih
+        local crop_w, crop_h, src_x, src_y = iw, ih, 0, 0
+        if img_ar > target_ar then
+            crop_w = math.max(1, math.floor(ih * target_ar + 0.5))
+            src_x = math.floor((iw - crop_w) / 2)
+        elseif img_ar < target_ar then
+            crop_h = math.max(1, math.floor(iw / target_ar + 0.5))
+            src_y = math.floor((ih - crop_h) / 2)
+        end
+        if crop_w ~= iw or crop_h ~= ih then
+            local ok_bb, Blitbuffer = pcall(require, "ffi/blitbuffer")
+            if ok_bb and Blitbuffer and Blitbuffer.new then
+                local ok_crop, cropped = pcall(function()
+                    local out = Blitbuffer.new(crop_w, crop_h, src_bb:getType())
+                    out:blitFrom(src_bb, 0, 0, src_x, src_y, crop_w, crop_h)
+                    return out
+                end)
+                if ok_crop and cropped then
+                    if free_src then
+                        safe_free_bb(src_bb)
+                    end
+                    working = cropped
+                    free_working = true
+                    iw, ih = crop_w, crop_h
+                end
+            end
+        end
+    end
+
+    -- Shrink oversized bitmaps immediately to save C heap RAM on 200MB devices
+    if iw > tw * 1.15 or ih > th * 1.15 then
+        local scale = math.min(tw / iw, th / ih)
+        local sw = math.max(16, math.floor(iw * scale + 0.5))
+        local sh = math.max(16, math.floor(ih * scale + 0.5))
+        local ok_ri, RenderImage = pcall(require, "ui/renderimage")
+        if ok_ri and RenderImage and RenderImage.scaleBlitBuffer then
+            local ok_sc, scaled = pcall(function()
+                return RenderImage:scaleBlitBuffer(working, sw, sh, true)
+            end)
+            if ok_sc and scaled then
+                if free_working then
+                    safe_free_bb(working)
+                end
+                return scaled, true
+            end
+        end
+    end
+
+    if free_working then
+        return working, true
+    end
+    local ok_cp, copied = pcall(function() return working:copy() end)
+    if ok_cp and copied then
+        return copied, true
+    end
+    return working, false
+end
+
+--- Extract or retrieve a small thumbnail BlitBuffer for EPUB/PDF/CBZ/etc.
+function Data:getCoverBlitBuffer(filepath, target_w, target_h, cover_fit)
     if not filepath or filepath == "" then
         return nil
     end
     local norm = normalize_path(filepath)
-    if self._cover_cache[norm] ~= nil then
-        return self._cover_cache[norm] or nil
+    local tw = math.min(200, math.max(16, math.floor(target_w or 120)))
+    local th = math.min(280, math.max(16, math.floor(target_h or 170)))
+    local cache_key = string.format("%s:%dx%d:%s", norm, tw, th, cover_fit or "fit")
+
+    local cached = self._cover_cache[cache_key]
+    if cached ~= nil then
+        return (type(cached) == "table" and cached.bb) or nil
     end
 
     -- 1. Try KOReader's FileManagerBookInfo cache/extractor first
@@ -103,8 +210,9 @@ function Data:getCoverBlitBuffer(filepath)
             return bim:getBookInfo(norm, true)
         end)
         if ok_info and info and info.cover_bb then
-            cover_cache_put(norm, info.cover_bb)
-            return info.cover_bb
+            local thumb, owned = make_thumbnail_bb(info.cover_bb, tw, th, cover_fit, false)
+            cover_cache_put(cache_key, thumb, owned)
+            return thumb
         end
     end
 
@@ -114,22 +222,25 @@ function Data:getCoverBlitBuffer(filepath)
             return DocumentRegistry:openDocument(norm)
         end)
         if ok_doc and doc then
-            local cover_bb = nil
+            local raw_bb = nil
+            local raw_owned = false
             pcall(function()
                 if doc.getCoverPageImage then
-                    local raw_bb = doc:getCoverPageImage()
-                    if raw_bb then
-                        cover_bb = raw_bb.copy and raw_bb:copy() or raw_bb
+                    local img_bb = doc:getCoverPageImage()
+                    if img_bb then
+                        raw_bb = img_bb.copy and img_bb:copy() or img_bb
+                        raw_owned = (raw_bb ~= img_bb)
                     end
                 end
             end)
-            if not cover_bb then
+            if not raw_bb then
                 pcall(function()
                     if doc.getCoverPageImageData then
                         local ok_ri, RenderImage = pcall(require, "ui/renderimage")
                         local data = doc:getCoverPageImageData()
                         if ok_ri and RenderImage and RenderImage.renderImageData and data then
-                            cover_bb = RenderImage:renderImageData(data, #data, false)
+                            raw_bb = RenderImage:renderImageData(data, #data, false)
+                            raw_owned = true
                         end
                     end
                 end)
@@ -139,14 +250,15 @@ function Data:getCoverBlitBuffer(filepath)
                     doc:close()
                 end
             end)
-            if cover_bb then
-                cover_cache_put(norm, cover_bb)
-                return cover_bb
+            if raw_bb then
+                local thumb, owned = make_thumbnail_bb(raw_bb, tw, th, cover_fit, raw_owned)
+                cover_cache_put(cache_key, thumb, owned)
+                return thumb
             end
         end
     end
 
-    cover_cache_put(norm, false)
+    cover_cache_put(cache_key, nil, false)
     return nil
 end
 
@@ -438,6 +550,9 @@ function Data:scanLibrary(dir_path, opts, settings)
                 end
             end
         end
+        if dir_obj and dir_obj.close then
+            pcall(dir_obj.close, dir_obj)
+        end
     end
 
     table.sort(folders, function(a, b) return a.title:lower() < b.title:lower() end)
@@ -479,25 +594,41 @@ function Data:searchLibraryRecursive(root_dir, query, settings)
     end
     local found = {}
     local visited = {}
+    local dir_count = 0
     local function walk(dir_path, depth)
-        if depth > 4 or visited[dir_path] then return end
+        if depth > 4 or dir_count >= 80 or #found >= 120 or visited[dir_path] then
+            return
+        end
         visited[dir_path] = true
+        dir_count = dir_count + 1
         local scan = self:scanLibrary(dir_path, { sort = "recent", search_query = q }, settings)
         for _, item in ipairs(scan.items or {}) do
             if not item.is_folder then
                 table.insert(found, item)
+                if #found >= 120 then break end
             end
         end
+        if #found >= 120 or dir_count >= 80 then
+            return
+        end
+        local subdirs = {}
         local ok_iter, iter, dir_obj = pcall(lfs.dir, dir_path)
         if ok_iter and iter then
             for entry in iter, dir_obj do
                 if entry:sub(1, 1) ~= "." and not entry:match("%.sdr$") then
                     local full = (dir_path == "/" and "" or dir_path) .. "/" .. entry
                     if lfs.attributes(full, "mode") == "directory" then
-                        walk(full, depth + 1)
+                        table.insert(subdirs, full)
                     end
                 end
             end
+            if dir_obj and dir_obj.close then
+                pcall(dir_obj.close, dir_obj)
+            end
+        end
+        for _, sub in ipairs(subdirs) do
+            if dir_count >= 80 or #found >= 120 then break end
+            walk(sub, depth + 1)
         end
     end
     walk(start_dir, 0)
@@ -645,8 +776,8 @@ function Data:getReadingStats(daily_goal_mins)
     local finished_count = 0
     local week_mins = { 0, 0, 0, 0, 0, 0, 0 }
 
-    -- Count finished books from history/cache
-    local recent = self:getRecentBooks(50)
+    -- Count finished books from bounded recent history
+    local recent = self:getRecentBooks(20)
     for _, b in ipairs(recent) do
         if b.status == "complete" or b.percent >= 0.99 then
             finished_count = finished_count + 1

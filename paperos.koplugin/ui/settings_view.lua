@@ -1891,7 +1891,8 @@ function SettingsView.build(shell, content_w, content_h)
 
     local nav_count = type(settings.nav_items) == "table" and #settings.nav_items or 4
     local qc_count = type(settings.qc_tiles) == "table" and #settings.qc_tiles or 6
-    local discovered_plugins = Actions:discoverInstalledPlugins(plugin)
+    local cached_plugins = Actions._discovered_plugins
+    local plugins_badge = cached_plugins and string.format("%d found >", #cached_plugins) or "Browse >"
 
     local hub_rows = {
         {
@@ -1909,7 +1910,7 @@ function SettingsView.build(shell, content_w, content_h)
         {
             "Installed Plugins (.koplugin)",
             "Storefront & all active KOReader plugins",
-            string.format("%d found >", #discovered_plugins), (#discovered_plugins > 0),
+            plugins_badge, (cached_plugins ~= nil and #cached_plugins > 0),
             function() shell:openSettingsSubview("plugins") end,
         },
         {

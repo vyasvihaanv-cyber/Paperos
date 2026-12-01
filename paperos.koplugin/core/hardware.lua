@@ -576,10 +576,13 @@ function Hardware:getDeviceProperties(settings)
 
     local bt_str = self:hasBluetooth() and (self:isBluetoothOn() and "On" or "Off") or "Not Supported"
 
+    local lua_mb = collectgarbage("count") / 1024
+
     return {
-        { label = "OS Shell", value = "AeraOS v1.2.0" },
+        { label = "OS Shell", value = "AeraOS v1.2.3" },
         { label = "Device Model", value = tostring(model) },
         { label = "Platform", value = platform },
+        { label = "Memory (Lua)", value = string.format("%.1f MB active", lua_mb) },
         { label = "Display", value = string.format("%d x %d px (%d DPI)", sw, sh, dpi) },
         { label = "Orientation", value = self:isLandscape() and "Landscape" or "Portrait" },
         { label = "Battery", value = string.format("%d%%%s · %s", bat.percent, bat.charging and " (Chg)" or "", bat_stats.remaining) },

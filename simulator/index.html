@@ -1307,9 +1307,10 @@
         const w = state.landscape ? dev.h : dev.w;
         const h = state.landscape ? dev.w : dev.h;
         const props = [
-          { label: "OS Shell", value: "AeraOS v1.2.0" },
+          { label: "OS Shell", value: "AeraOS v1.2.3" },
           { label: "Device Model", value: dev.model },
           { label: "Platform", value: dev.platform },
+          { label: "Memory (Lua)", value: "1.4 MB active (200MB budget)" },
           { label: "Display", value: `${w} × ${h} px (300 DPI)` },
           { label: "Orientation", value: state.landscape ? "Landscape" : "Portrait" },
           { label: "Battery", value: `${state.hardware.battery}% · ${state.hardware.estRemaining}` },

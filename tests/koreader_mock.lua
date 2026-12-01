@@ -315,11 +315,15 @@ local function make_mock_bb(w, h)
     return {
         _w = w or 200,
         _h = h or 300,
+        _freed = false,
+        _rects = 0,
         getWidth = function(self) return self._w end,
         getHeight = function(self) return self._h end,
         getType = function() return 1 end,
         copy = function(self) return make_mock_bb(self._w, self._h) end,
         blitFrom = function() end,
+        paintRect = function(self) self._rects = (self._rects or 0) + 1 end,
+        free = function(self) self._freed = true end,
     }
 end
 
@@ -430,6 +434,11 @@ local mods = {
     },
     ["libs/libkoreader-lfs"] = mock_lfs,
     ["ui/screensaver"] = { setup = function() end },
+    ["ui/renderimage"] = {
+        scaleBlitBuffer = function(_, _, w, h)
+            return make_mock_bb(w, h)
+        end,
+    },
     ["apps/reader/readerui"] = {
         showReader = function(_, path) opened_book_path = path end,
     },
@@ -899,6 +908,47 @@ function M.run(plugin_root)
     Actions:execute("rotation", { plugin = rot_plugin, shell = rot_plugin.shell })
     assert(Hardware:isLandscape() == false and rot_plugin.shell.dimen.w == 1072, "Second rotation should restore portrait")
     rot_plugin:closeHome()
+
+    -- 9. Test 200MB RAM Optimizations & Crash-Safe Settings Hub
+    Data:clearCache()
+    local thumb = Data:getCoverBlitBuffer("/books/book1.epub", 90, 130, "fit")
+    assert(thumb ~= nil and thumb:getWidth() <= 90 and thumb:getHeight() <= 135, "Cover cache must store downscaled thumbnail BlitBuffer")
+    Data:clearCache()
+    assert(thumb._freed == true, "Data:clearCache must free owned BlitBuffers to prevent C heap leak")
+
+    local Components = require("ui/components")
+    local wp = Components.WallpaperLayer("dots", 600, 800)
+    assert(#wp == 0, "WallpaperLayer must use single zero-allocation canvas widget")
+    local mock_screen_bb = make_mock_bb(600, 800)
+    wp:paintTo(mock_screen_bb, 0, 0)
+    assert(mock_screen_bb._rects > 0, "WallpaperCanvas must draw pattern via bb:paintRect")
+
+    -- Verify Settings Hub clears cover cache & opens safely without eager addToMainMenu scan
+    local eager_called = false
+    local mem_plugin = PaperOS:new{
+        ui = {
+            menu = {
+                registerToMainMenu = function() end,
+                registered_widgets = {
+                    { name = "dangerous_dummy", addToMainMenu = function() eager_called = true end },
+                },
+            },
+        },
+    }
+    Actions._discovered_plugins = nil
+    Actions._last_ui = nil
+    Data:getCoverBlitBuffer("/books/book2.epub", 90, 130, "fit")
+    mem_plugin.shell:switchTab("settings", { from_nav = true })
+    mem_plugin.shell:paintTo(mock_screen_bb, 0, 0)
+    assert(eager_called == false, "Opening Settings Hub must NOT eagerly invoke plugin addToMainMenu")
+    assert(#Data._cover_order == 0, "Switching to Settings must clear cover BlitBuffer cache")
+    local dprops = Hardware:getDeviceProperties(mem_plugin.settings)
+    local has_mem_row = false
+    for _, r in ipairs(dprops) do
+        if r.label == "Memory (Lua)" then has_mem_row = true end
+    end
+    assert(has_mem_row == true, "Device Properties must report Lua RAM telemetry")
+    mem_plugin:closeHome()
 
     print("ALL LUA INTEGRATION TESTS PASSED")
 end

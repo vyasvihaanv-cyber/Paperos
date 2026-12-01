@@ -16,6 +16,7 @@ local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
 
 local Data = require("core/data")
 local Hardware = require("core/hardware")
@@ -185,37 +186,6 @@ end
 ------------------------------------------------------------------------
 -- BookCoverWidget: real cover thumbnail (fit/fill), else crisp typographic
 ------------------------------------------------------------------------
-local function crop_cover_fill(cover_bb, target_w, target_h)
-    if not cover_bb or not cover_bb.getWidth or not cover_bb.getHeight or not Blitbuffer or not Blitbuffer.new then
-        return cover_bb
-    end
-    local iw, ih = cover_bb:getWidth(), cover_bb:getHeight()
-    if not iw or not ih or iw <= 0 or ih <= 0 or target_w <= 0 or target_h <= 0 then
-        return cover_bb
-    end
-    local target_ar = target_w / target_h
-    local img_ar = iw / ih
-    local crop_w, crop_h, src_x, src_y = iw, ih, 0, 0
-    if img_ar > target_ar then
-        crop_w = math.max(1, math.floor(ih * target_ar + 0.5))
-        src_x = math.floor((iw - crop_w) / 2)
-    elseif img_ar < target_ar then
-        crop_h = math.max(1, math.floor(iw / target_ar + 0.5))
-        src_y = math.floor((ih - crop_h) / 2)
-    else
-        return cover_bb
-    end
-    local ok, cropped = pcall(function()
-        local out = Blitbuffer.new(crop_w, crop_h, cover_bb:getType())
-        out:blitFrom(cover_bb, 0, 0, src_x, src_y, crop_w, crop_h)
-        return out
-    end)
-    if ok and cropped then
-        return cropped
-    end
-    return cover_bb
-end
-
 function Components.BookCoverWidget(book, w, h, opts)
     book = book or {}
     opts = opts or {}
@@ -240,17 +210,18 @@ function Components.BookCoverWidget(book, w, h, opts)
         pad_h = 6,
     }
 
-    local cover_bb = (not book.is_folder and book.filepath) and Data:getCoverBlitBuffer(book.filepath) or nil
+    local pad_px = (cover_fit == "fill") and Theme:s(1) or Theme:s(2)
+    local frame_inner_w = math.max(Theme:s(16), w - pad_px * 2 - Theme:s(2))
+    local frame_inner_h = math.max(Theme:s(16), h - pad_px * 2 - Theme:s(2))
+    local cover_bb = (not book.is_folder and book.filepath)
+        and Data:getCoverBlitBuffer(book.filepath, frame_inner_w, frame_inner_h, cover_fit)
+        or nil
     local base_surface
 
     if cover_bb then
-        local pad_px = (cover_fit == "fill") and Theme:s(1) or Theme:s(2)
-        local frame_inner_w = math.max(Theme:s(16), w - pad_px * 2 - Theme:s(2))
-        local frame_inner_h = math.max(Theme:s(16), h - pad_px * 2 - Theme:s(2))
-        local render_bb = (cover_fit == "fill") and crop_cover_fill(cover_bb, frame_inner_w, frame_inner_h) or cover_bb
-
         local img = ImageWidget:new{
-            image = render_bb,
+            image = cover_bb,
+            image_disposable = false,
             width = frame_inner_w,
             height = frame_inner_h,
             scale_factor = 0,
@@ -535,59 +506,64 @@ function Components.HeaderBar(opts)
 end
 
 ------------------------------------------------------------------------
--- WallpaperLayer: lightweight monochrome e-ink background pattern
+-- WallpaperLayer: single zero-allocation monochrome e-ink background
 ------------------------------------------------------------------------
+local WallpaperCanvas = WidgetContainer:extend{
+    wallpaper_id = "none",
+    width = 100,
+    height = 100,
+}
+
+function WallpaperCanvas:getSize()
+    return { w = self.width, h = self.height }
+end
+
+function WallpaperCanvas:paintTo(bb, x, y)
+    if not bb or not bb.paintRect then
+        return
+    end
+    local w, h = self.width, self.height
+    local id = self.wallpaper_id
+    if id == "grid" then
+        local step = math.max(16, Theme:s(36))
+        local stroke = math.max(1, Theme:s(1))
+        for dy = step, h - stroke, step do
+            bb:paintRect(x, y + dy, w, stroke, Theme.border_light)
+        end
+        for dx = step, w - stroke, step do
+            bb:paintRect(x + dx, y, stroke, h, Theme.border_light)
+        end
+    elseif id == "waves" then
+        local base_y = math.max(0, h - Theme:s(64))
+        local gap = Theme:s(12)
+        for i = 1, 4 do
+            local thickness = math.max(1, Theme:s(i))
+            local col = (i >= 3) and Theme.ink_muted or Theme.border_light
+            local py = y + base_y + (i - 1) * gap
+            if py + thickness <= y + h then
+                bb:paintRect(x, py, w, thickness, col)
+            end
+        end
+    elseif id == "dots" then
+        local step = math.max(16, Theme:s(32))
+        local dot_sz = math.max(2, Theme:s(2))
+        for dy = step, h - dot_sz, step do
+            for dx = step, w - dot_sz, step do
+                bb:paintRect(x + dx, y + dy, dot_sz, dot_sz, Theme.border_light)
+            end
+        end
+    end
+end
+
 function Components.WallpaperLayer(wallpaper_id, w, h)
     if not wallpaper_id or wallpaper_id == "none" then
         return VerticalSpan:new{ width = h }
     end
-
-    if wallpaper_id == "grid" then
-        local step = Theme:s(36)
-        local rows = VerticalGroup:new{ align = "left" }
-        local count_y = math.max(1, math.floor(h / step))
-        for _ = 1, count_y do
-            table.insert(rows, VerticalSpan:new{ width = step - Theme:s(1) })
-            table.insert(rows, LineWidget:new{
-                dimen = Geom:new{ w = w, h = Theme:s(1) },
-                background = Theme.border_light,
-            })
-        end
-        return rows
-    elseif wallpaper_id == "waves" then
-        local bands = VerticalGroup:new{ align = "left" }
-        local top_pad = math.max(0, h - Theme:s(72))
-        table.insert(bands, VerticalSpan:new{ width = top_pad })
-        for i = 1, 4 do
-            table.insert(bands, LineWidget:new{
-                dimen = Geom:new{ w = w, h = Theme:s(i) },
-                background = (i >= 3) and Theme.ink_muted or Theme.border_light,
-            })
-            table.insert(bands, VerticalSpan:new{ width = Theme:s(10) })
-        end
-        return bands
-    else
-        -- "dots" (subtle dot-matrix strips)
-        local step_y = Theme:s(32)
-        local step_x = Theme:s(32)
-        local dot_sz = Theme:s(2)
-        local cols = math.max(2, math.floor(w / step_x))
-        local rows = math.max(2, math.floor(h / step_y))
-        local grid = VerticalGroup:new{ align = "left" }
-        for _ = 1, rows do
-            local line = HorizontalGroup:new{ align = "center" }
-            for _ = 1, cols do
-                table.insert(line, HorizontalSpan:new{ width = step_x - dot_sz })
-                table.insert(line, LineWidget:new{
-                    dimen = Geom:new{ w = dot_sz, h = dot_sz },
-                    background = Theme.border_light,
-                })
-            end
-            table.insert(grid, VerticalSpan:new{ width = step_y - dot_sz })
-            table.insert(grid, line)
-        end
-        return grid
-    end
+    return WallpaperCanvas:new{
+        wallpaper_id = wallpaper_id,
+        width = w,
+        height = h,
+    }
 end
 
 ------------------------------------------------------------------------

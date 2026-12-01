@@ -421,6 +421,8 @@ function PaperOS:closeHome()
     if self.shell then
         self.shell:close()
         self.shell = nil
+        Data:clearCache()
+        collectgarbage("collect")
         Refresh:ui("all", nil, self.settings)
     end
 end
@@ -470,6 +472,8 @@ end
 function PaperOS:onSuspend()
     -- Pass through cleanly so KOReader native Screensaver displays over PaperOSShell
     self:saveSettings()
+    Data:clearCache()
+    collectgarbage("collect")
     return false
 end
 

@@ -1,12 +1,16 @@
+local CenterContainer = require("ui/widget/container/centercontainer")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
 local InputContainer = require("ui/widget/container/inputcontainer")
+local TextBoxWidget = require("ui/widget/textboxwidget")
 local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
+local VerticalSpan = require("ui/widget/verticalspan")
 
 local Actions = require("core/actions")
 local Components = require("ui/components")
+local Data = require("core/data")
 local HomeView = require("ui/home_view")
 local LibraryView = require("ui/library_view")
 local Refresh = require("core/refresh")
@@ -288,13 +292,47 @@ function PaperOSShell:rebuild(skip_refresh)
         end,
     }
 
-    local body
-    if self.active_tab == "library" then
-        body = LibraryView.build(self, sw, content_h)
-    elseif self.active_tab == "settings" then
-        body = SettingsView.build(self, sw, content_h)
-    else
-        body = HomeView.build(self, sw, content_h)
+    local prev_root = self[1]
+    if self.active_tab == "settings" then
+        Data:clearCache()
+    end
+
+    local ok_body, body_or_err = pcall(function()
+        if self.active_tab == "library" then
+            return LibraryView.build(self, sw, content_h)
+        elseif self.active_tab == "settings" then
+            return SettingsView.build(self, sw, content_h)
+        else
+            return HomeView.build(self, sw, content_h)
+        end
+    end)
+
+    local body = body_or_err
+    if not ok_body or not body then
+        local err_msg = tostring(body_or_err or "Failed to render view")
+        body = CenterContainer:new{
+            dimen = Geom:new{ w = sw, h = content_h },
+            Components.CardFrame{
+                padding = Theme:s(16),
+                child = VerticalGroup:new{
+                    align = "center",
+                    TextBoxWidget:new{
+                        text = "AeraOS recovered from a view error:\n" .. err_msg,
+                        face = Theme:small(12),
+                        width = math.max(Theme:s(160), sw - Theme:s(80)),
+                        fgcolor = Theme.ink,
+                    },
+                    VerticalSpan:new{ width = Theme:s(12) },
+                    Components.PillBadge{
+                        text = "Return Home",
+                        filled = true,
+                        on_tap = function()
+                            self:switchTab("home", { from_nav = true })
+                        end,
+                    },
+                },
+            },
+        }
     end
 
     local root_col = VerticalGroup:new{
@@ -346,6 +384,16 @@ function PaperOSShell:rebuild(skip_refresh)
         background = Theme.paper,
         root_col,
     }
+
+    if prev_root and prev_root ~= self[1] and prev_root.free then
+        pcall(prev_root.free, prev_root)
+    end
+    prev_root = nil
+    if self.active_tab == "settings" then
+        collectgarbage("collect")
+    else
+        collectgarbage("step", 256)
+    end
 
     if not skip_refresh then
         Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
@@ -552,7 +600,14 @@ function PaperOSShell:onCloseWidget()
 end
 
 function PaperOSShell:close()
+    local root = self[1]
+    self[1] = nil
+    if root and root.free then
+        pcall(root.free, root)
+    end
+    Data:clearCache()
     UIManager:close(self)
+    collectgarbage("collect")
 end
 
 return PaperOSShell

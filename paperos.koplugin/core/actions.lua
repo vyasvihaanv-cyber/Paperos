@@ -515,6 +515,9 @@ local function scan_plugin_metas()
                     end
                 end
             end
+            if dir_obj and dir_obj.close then
+                pcall(dir_obj.close, dir_obj)
+            end
         end
     end
     return metas
@@ -859,7 +862,7 @@ function Actions:getCatalog(scope, include_custom, plugin)
         end
     end
 
-    local plugins_list = self:discoverInstalledPlugins(plugin, plugin ~= nil)
+    local plugins_list = self:discoverInstalledPlugins(plugin, false)
     for _, item in ipairs(plugins_list) do
         self._by_id[item.id] = item
         table.insert(result, item)
