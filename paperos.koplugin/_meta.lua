@@ -1,8 +1,9 @@
-local _ = require("gettext")
+local source = (debug.getinfo(1, "S").source or ""):gsub("\\", "/")
+local plugin_dir = source:match("([^/]+%.koplugin)/_meta%.lua$")
 
 return {
     name = "paperos",
-    fullname = _("AeraOS"),
-    description = _("AeraOS — Clean, minimalist e-ink home, library, quick controls, device tools, and reader UI for KOReader."),
-    version = "1.2.5",
+    version = "2.0.0",
+    fullname = "AeraOS",
+    description = "AeraOS — Minimalist paper-and-ink UI for KOReader (based on ZenOS, GPL-3.0)",
 }

@@ -1,521 +1,1056 @@
--- Ensure plugin-local core/* and ui/* modules resolve cleanly inside KOReader & Lua 5.1
-local _src = debug and debug.getinfo and debug.getinfo(1, "S").source or ""
-local _plugin_dir = _src:match("^@?(.*)[/\\][^/\\]+$")
-if _plugin_dir and _plugin_dir ~= "" then
-    local norm_dir = _plugin_dir:gsub("\\", "/")
-    local pattern = norm_dir .. "/?.lua"
-    if not package.path:find(pattern, 1, true) then
-        package.path = pattern .. ";" .. package.path
+-- Run the on-disk identity bridge before loading any normal Zen modules. The
+-- legacy package returns an inert plugin for this boot, then restarts as ZenOS.
+local BrandMigration = require("common/brand_migration")
+local _brand_startup = BrandMigration.detectStartup(debug.getinfo(1, "S").source)
+if _brand_startup.inert then
+    local WidgetContainer = require("ui/widget/container/widgetcontainer")
+    local BrandMigrationPlugin = WidgetContainer:extend{
+        name = _brand_startup.plugin_dir == BrandMigration.PLUGIN_DIR
+            and BrandMigration.PLUGIN_ID or BrandMigration.LEGACY_PLUGIN_ID,
+        is_doc_only = false,
+    }
+
+    function BrandMigrationPlugin:init()
+        _brand_startup = BrandMigration.performPending(_brand_startup)
+        BrandMigration.notify(_brand_startup)
+    end
+
+    function BrandMigrationPlugin:deletePluginSettings()
+        pcall(BrandMigration.deletePluginSettings)
+        return true
+    end
+
+    return BrandMigrationPlugin
+end
+
+local ZenLogger = require("common/zen_logger")
+local logger = ZenLogger.new("main")
+
+-- This must happen before loading ZenOS modules: Simple UI installs a
+-- conflicting common/i18n module during its own startup.
+local _incompatible_plugins_restart_required = false
+do
+    logger.info("Checking incompatible plugins before startup")
+    local ok_compat, incompatible_check = pcall(require,
+        "modules/filebrowser/patches/incompatible_plugins_check")
+    if not ok_compat then
+        logger.warn("Incompatible-plugin check failed:", incompatible_check)
+    elseif type(incompatible_check) == "function" then
+        _incompatible_plugins_restart_required = incompatible_check()
     end
 end
 
-local DataStorage = require("datastorage")
-local Dispatcher = require("dispatcher")
-local Geom = require("ui/geometry")
-local GestureRange = require("ui/gesturerange")
-local InfoMessage = require("ui/widget/infomessage")
-local InputContainer = require("ui/widget/container/inputcontainer")
-local LuaSettings = require("luasettings")
-local UIManager = require("ui/uimanager")
+-- Install i18n before Zen modules capture gettext-backed labels.
+local i18n
+if _incompatible_plugins_restart_required then
+    -- KOReader may still call onCloseWidget on this inert plugin instance.
+    i18n = { install = function() end, refresh = function() end }
+else
+    i18n = require("common/i18n")
+    i18n.install()
+    require("common/status_bar_registry").install()
+end
+
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local _ = require("gettext")
 
-local Data = require("core/data")
-local PaperOSShell = require("ui/shell")
-local QuickControls = require("ui/quick_controls")
-local BookMenu = require("ui/book_menu")
-local KeyboardModal = require("ui/keyboard_modal")
-local Hardware = require("core/hardware")
-local ReaderOverlay = require("ui/reader_overlay")
-local Refresh = require("core/refresh")
-local Theme = require("core/theme")
+local ConfigManager = require("config/manager")
+local BatteryStats = require("common/battery_stats")
+local _startup_config = ConfigManager.load()
+local registry = require("modules/registry")
+local zen_updater   = require("modules/settings/zen_updater")
+local paths         = require("common/paths")
+local library_navigation = require("common/library_navigation")
+local MarkdownText  = require("common/ui/markdown_text")
 
-local DEFAULT_NAV_ITEMS = { "home", "library", "controls", "settings" }
-local DEFAULT_QC_TILES = { "wifi", "night", "frontlight", "rotation", "zenlock", "deghost" }
+-- Absolute path to this plugin's root directory (shared module resolves relative paths).
+local _plugin_root = require("common/plugin_root")
 
-local DEFAULT_SETTINGS = {
-    launch_on_start = true,
-    zen_lock_root = true,
-    minimal_reader = true,
-    daily_goal_mins = 30,
-    home_preset = "balanced", -- "balanced" | "minimal" | "focus" | "editorial"
-    show_datetime = true,
-    show_goal = true,
-    show_quote = true,
-    show_stats = true,
-    show_strip = true,
-    strip_source = "recent", -- "recent" | "favorites" | "tbr" | "reading" | "finished"
-    flash_every_n = 12,
-    default_library_view = "grid",
-    grid_preset = "3x2", -- "2x2" | "3x2" | "3x3"
-    cover_fit = "fit", -- "fit" | "fill"
-    ui_font = "sans", -- "sans" | "serif" | "compact"
-    wallpaper = "dots", -- "none" | "dots" | "grid" | "waves"
-    reader_font_family = "serif", -- "serif" | "sans"
-    reader_contrast = 60,
-    reader_line_spacing = 40,
-    reader_margins = 50,
-    incognito_mode = false,
-    lockdown_mode = false,
-    lighting_schedule = "off", -- "off" | "night_sync" | "evening"
-    auto_sleep_mins = 10,
-    wifi_auto_off_mins = 5,
-    bt_page_turner = true,
-    bt_audio_tts = false,
-    bt_devices = {
-        { id = "turner", name = "Kindle Turner Pro", kind = "HID Page Turner", connected = true },
-        { id = "audio", name = "Monochrome Buds", kind = "BT Audio / TTS", connected = false },
-        { id = "kb", name = "E-Ink Mini Key", kind = "HID Keyboard", connected = false },
-    },
-    gesture_top_left = "quick_controls",
-    gesture_top_right = "bookmark",
-    gesture_bottom_swipe = "reader_hud",
-    gesture_hw_keys = "page_turn",
-    favorites = {},
-    tbr_books = {},
-    bookmarks = {},
-    nav_items = DEFAULT_NAV_ITEMS,
-    qc_tiles = DEFAULT_QC_TILES,
-    qc_show_brightness = true,
-    qc_show_warmth = true,
-    qc_show_presets = true,
-    custom_koplugin_actions = {},
-}
-
-local function copy_list(src)
-    local out = {}
-    if type(src) == "table" then
-        for k, v in pairs(src) do
-            out[k] = (type(v) == "table") and copy_list(v) or v
+-- Preserve ZenOS's existing cache registration and navbar icon sync behavior.
+require("common/inject_icons")
+if _plugin_root then
+    local utils = require("common/utils")
+    -- Fixed Zen controls use private aliases that icon packs cannot name.
+    local zen_icon = _plugin_root .. "/icons/zen_ui.svg"
+    utils.overrideIcons({
+        ["notice-info"]      = zen_icon,
+        ["notice-question"]  = zen_icon,
+        ["_zen_settings_tab"] = zen_icon,
+        ["_zen_quickstart"]   = zen_icon,
+    }, false)
+    -- Copy bundled fonts into KOReader's fonts dir so they load natively on startup.
+    do
+        local ok_fl, FontList = pcall(require, "fontlist")
+        if ok_fl and FontList then
+            local LibraryFontPath = require("common/library_font_path")
+            FontList:getFontList()  -- ensure fontlist + fontinfo initialized
+            local added = LibraryFontPath.installBundled(FontList)
+            if next(added) then
+                -- First install (or copy fallback): register into fontnames/CRE now.
+                local names = FontList.fontnames
+                local cre = package.loaded["libs/libkoreader-cre"]
+                for path in pairs(added) do
+                    -- Last-file startup initializes CRE before plugins load.
+                    if cre then pcall(cre.registerFont, path) end
+                    for _j, v in ipairs(FontList.fontinfo[path]) do
+                        local nlist = names[v.name] or {}
+                        names[v.name] = nlist
+                        table.insert(nlist, v)
+                    end
+                end
+                table.sort(FontList.fontlist)
+                if cre then pcall(cre.regularizeRegisteredFontsWeights, false) end
+            end
+            local ok_font, Font = pcall(require, "ui/font")
+            if ok_font and Font then
+                LibraryFontPath.registerFontAliases(Font, FontList)
+            end
         end
     end
-    return out
 end
 
-local PaperOS = InputContainer:extend{
+-- Custom packs are an additional first-priority layer over the existing loader.
+require("common/icon_packs").initialize(_startup_config)
+require("common/ui/glyph_icons").install()
+require("modules/filebrowser/patches/home/components/registry").install()
+local zen_update_icon = _plugin_root and require("common/utils").resolveIcon(
+    _plugin_root .. "/icons/", "zen_ui_update")
+
+-- Holds the single plugin instance so the FileManagerMenu patch can reach it.
+local _zen_plugin_ref = nil
+local _process_init_done = false
+local _plugin_version
+-- Weak-keyed table of FileManagerMenu/ReaderMenu instances that have been patched,
+-- so the on_update_found callback can rebuild their tab_item_table dynamically.
+local _zen_menu_instances = setmetatable({}, { __mode = "k" })
+
+local function refresh_home_date_dependent(plugin, force)
+    local ok_shared, SharedState = pcall(require, "common/shared_state")
+    local home = ok_shared and SharedState.get(plugin, "home") or nil
+    if home and type(home.refreshDateDependentActive) == "function" then
+        home.refreshDateDependentActive(force)
+    end
+end
+
+local function build_update_changelog_scroll_text(items)
+    return MarkdownText.format_list(_("What's New"), items)
+end
+
+-- Defensive nil-action guard: prevent UIManager:scheduleIn/nextTick(nil) crashes.
+-- Installed once per process; logs a traceback so the real culprit can be identified.
+-- Catches bugs in ZenOS *and* in KOReader sync plugins (which share the same UIManager).
+if not rawget(_G, "__zen_ui_uimgr_guard") then
+    _G.__zen_ui_uimgr_guard = true
+    local ok_um, UIManager = pcall(require, "ui/uimanager")
+    if ok_um and UIManager then
+        local _orig_scheduleIn = UIManager.scheduleIn
+        UIManager.scheduleIn = function(self, seconds, action, ...)
+            if action == nil then
+                logger.warn("UIManager:scheduleIn(nil) suppressed\n" ..
+                    (debug and debug.traceback and debug.traceback("", 2) or ""))
+                return
+            end
+            return _orig_scheduleIn(self, seconds, action, ...)
+        end
+        local _orig_nextTick = UIManager.nextTick
+        UIManager.nextTick = function(self, action, ...)
+            if action == nil then
+                logger.warn("UIManager:nextTick(nil) suppressed\n" ..
+                    (debug and debug.traceback and debug.traceback("", 2) or ""))
+                return
+            end
+            return _orig_nextTick(self, action, ...)
+        end
+    end
+end
+
+local ZenUI = WidgetContainer:extend{
     name = "paperos",
     is_doc_only = false,
 }
 
-function PaperOS:loadSettings()
-    local path = DataStorage:getSettingsDir() .. "/paperos_settings.lua"
-    self._settings_store = LuaSettings:open(path)
-    self.settings = {}
-    for k, default_v in pairs(DEFAULT_SETTINGS) do
-        local v = self._settings_store:readSetting(k)
-        if v == nil then
-            self.settings[k] = (type(default_v) == "table") and copy_list(default_v) or default_v
-        else
-            self.settings[k] = (type(v) == "table") and copy_list(v) or v
+require("common/dispatch_action").install(ZenUI)
+
+function ZenUI:saveConfig()
+    ConfigManager.save(self.config)
+end
+
+local function is_enabled(config, path)
+    if not path then
+        return true
+    end
+    local node = config
+    for _i, key in ipairs(path) do
+        node = node and node[key]
+    end
+    return node == true
+end
+
+function ZenUI:_initModules()
+    for _i, def in ipairs(registry) do
+        if is_enabled(self.config, def.setting) then
+            local started_at = os.clock()
+            local ok, module = pcall(require, def.file)
+            if ok and module and module.init then
+                local init_ok, loaded_ok = pcall(module.init, logger, self)
+                if not init_ok or not loaded_ok then
+                    logger.warn("Module failed to load", def.id, loaded_ok)
+                end
+            else
+                logger.warn("Module require failed", def.id)
+            end
+            logger.perf("Module initialization completed",
+                (os.clock() - started_at) * 1000, "module=", def.id)
         end
-    end
-    if type(self.settings.nav_items) ~= "table" or #self.settings.nav_items == 0 then
-        self.settings.nav_items = copy_list(DEFAULT_NAV_ITEMS)
-    end
-    if type(self.settings.qc_tiles) ~= "table" then
-        self.settings.qc_tiles = copy_list(DEFAULT_QC_TILES)
-    end
-    local home_dir = self._settings_store:readSetting("home_dir")
-    if home_dir ~= nil then
-        self.settings.home_dir = home_dir
     end
 end
 
-function PaperOS:saveSettings()
-    if not self._settings_store then
+function ZenUI:init()
+    local brand_state = BrandMigration.checkRootConflict(_brand_startup)
+    if brand_state.inert then
+        self._zenos_brand_inert = true
+        BrandMigration.notify(brand_state)
         return
     end
-    for k, v in pairs(self.settings) do
-        self._settings_store:saveSetting(k, v)
+    BrandMigration.installLegacyRuntimeAliases(self)
+    local started_at = os.clock()
+    if _incompatible_plugins_restart_required then
+        logger.warn("ZenOS initialization skipped; restart required after disabling incompatible plugins")
+        return
     end
-    self._settings_store:flush()
-end
-
-function PaperOS:setSetting(key, value)
-    self.settings[key] = value
-    self:saveSettings()
-end
-
-function PaperOS:toggleSetting(key)
-    self.settings[key] = not self.settings[key]
-    self:saveSettings()
-    return self.settings[key]
-end
-
-local function toggle_in_list(list, id, min_items)
-    for i, v in ipairs(list) do
-        if v == id then
-            if min_items and #list <= min_items then
-                return false
-            end
-            table.remove(list, i)
-            return true
+    i18n.refresh()
+    -- Migrations already ran at module load; instances share the live config.
+    self.config = ConfigManager.get() or ConfigManager.load()
+    require("modules/reader/book_note").install()
+    BatteryStats.start()
+    _G.__ZEN_UI_LIBRARY_FONT_CFG = self.config and self.config.library_font or nil
+    _zen_plugin_ref = self
+    -- KOReader builds a ZenUI per FileManager/ReaderUI; launcher upkeep runs once per process.
+    local first_instance = not _process_init_done
+    if first_instance then
+        _process_init_done = true
+        if _plugin_root then
+            require("common/utils").copyDefaultCustomTabIcon(
+                _plugin_root .. "/icons/", self.config and self.config.navbar)
         end
-    end
-    table.insert(list, id)
-    return true
-end
-
-local function move_in_list(list, id, delta)
-    for i, v in ipairs(list) do
-        if v == id then
-            local target = i + delta
-            if target >= 1 and target <= #list then
-                list[i], list[target] = list[target], list[i]
-                return true
+        for _i, integration in ipairs({
+            { name = "ZenPM", method = "ensure_zenpm_launcher_entry" },
+            { name = "ZenFM", method = "ensure_zenfm_launcher_entry" },
+        }) do
+            local ok, added_or_error = pcall(function()
+                return require("modules/menu/app_launcher/model")[integration.method]()
+            end)
+            if not ok then
+                logger.warn(integration.name .. " launcher integration failed:", added_or_error)
+            elseif added_or_error then
+                logger.info("Added " .. integration.name .. " to the launcher")
             end
-            return false
         end
+        require("ui/uimanager"):nextTick(function()
+            if _plugin_root and require("device"):isKindle() then
+                local ok, installed, err = pcall(function()
+                    return require("common/kindle_launcher").install(
+                        _plugin_root, "/mnt/us/documents/ZenReader.sh")
+                end)
+                if not ok or not installed then
+                    logger.warn("Kindle launcher install failed:", err or installed)
+                end
+            end
+            local ok, added_or_error = pcall(function()
+                return require("modules/menu/app_launcher/model").ensure_zenpm_plugin_entries()
+            end)
+            if not ok then
+                logger.warn("ZenPM plugin launcher integration failed:", added_or_error)
+            elseif added_or_error then
+                logger.info("Added newly installed ZenPM plugins to the launcher")
+            end
+        end)
     end
-    return false
-end
-
-function PaperOS:toggleNavItem(id)
-    self.settings.nav_items = self.settings.nav_items or copy_list(DEFAULT_NAV_ITEMS)
-    local ok = toggle_in_list(self.settings.nav_items, id, 1)
-    if ok then
-        self:saveSettings()
-    end
-    return ok
-end
-
-function PaperOS:moveNavItem(id, delta)
-    self.settings.nav_items = self.settings.nav_items or copy_list(DEFAULT_NAV_ITEMS)
-    local ok = move_in_list(self.settings.nav_items, id, delta)
-    if ok then
-        self:saveSettings()
-    end
-    return ok
-end
-
-function PaperOS:resetNavItems()
-    self.settings.nav_items = copy_list(DEFAULT_NAV_ITEMS)
-    self:saveSettings()
-end
-
-function PaperOS:toggleQcTile(id)
-    self.settings.qc_tiles = self.settings.qc_tiles or copy_list(DEFAULT_QC_TILES)
-    local ok = toggle_in_list(self.settings.qc_tiles, id, 0)
-    if ok then
-        self:saveSettings()
-    end
-    return ok
-end
-
-function PaperOS:moveQcTile(id, delta)
-    self.settings.qc_tiles = self.settings.qc_tiles or copy_list(DEFAULT_QC_TILES)
-    local ok = move_in_list(self.settings.qc_tiles, id, delta)
-    if ok then
-        self:saveSettings()
-    end
-    return ok
-end
-
-function PaperOS:resetQuickControls()
-    self.settings.qc_tiles = copy_list(DEFAULT_QC_TILES)
-    self.settings.qc_show_brightness = true
-    self.settings.qc_show_warmth = true
-    self.settings.qc_show_presets = true
-    self:saveSettings()
-end
-
-function PaperOS:checkPluginConflicts()
-    local conflicts = {}
-    if package.loaded["plugins/zenos.koplugin/main"] or package.loaded["zenos"] then
-        table.insert(conflicts, "ZenOS")
-    end
-    if package.loaded["plugins/projecttitle.koplugin/main"] or package.loaded["projecttitle"] then
-        table.insert(conflicts, "Project: Title")
-    end
-    if #conflicts > 0 and not self._warned_conflict then
-        self._warned_conflict = true
-        UIManager:show(InfoMessage:new{
-            text = string.format(
-                _("AeraOS detected another full-UI plugin (%s). Disable one in Plugin Management to avoid hook conflicts."),
-                table.concat(conflicts, ", ")
-            ),
-            timeout = 5,
-        })
-    end
-end
-
-function PaperOS:onDispatcherRegisterActions()
-    Dispatcher:registerAction("paperos_home", {
-        category = "none",
-        event = "PaperOSShowHome",
-        title = _("AeraOS: Open Home"),
-        general = true,
-    })
-    Dispatcher:registerAction("paperos_quick_controls", {
-        category = "none",
-        event = "PaperOSShowQuickControls",
-        title = _("AeraOS: Quick Controls"),
-        general = true,
-    })
-end
-
-function PaperOS:init()
-    self:loadSettings()
-    Hardware:recordBatterySample()
-    Hardware:applyLightingSchedule(self.settings.lighting_schedule)
     self:onDispatcherRegisterActions()
+    -- Initialize updater state; release metadata stays live-only.
+    zen_updater.init_banner()
+
+    -- Clamp persisted list items-per-page before any browser reads it,
+    -- so covers stay legible regardless of where it was set (ZenOS,
+    -- KOReader's coverbrowser, or a legacy save).
+    pcall(function() require("common/cover_utils").getFilesPerPage() end)
+
+    -- First-run: backup user's original screensaver settings as a preset.
+    if not self.config._meta.screensaver_backup_created then
+        local PresetStore = require("config/preset_store")
+        local backup = {
+            name = "backup",
+            screensaver_type = G_reader_settings:readSetting("screensaver_type"),
+            screensaver_message = G_reader_settings:readSetting("screensaver_message"),
+            screensaver_show_message = G_reader_settings:isTrue("screensaver_show_message"),
+            screensaver_img_background = G_reader_settings:readSetting("screensaver_img_background"),
+            screensaver_document_cover = G_reader_settings:readSetting("screensaver_document_cover"),
+            screensaver_stretch_images = G_reader_settings:isTrue("screensaver_stretch_images"),
+            screensaver_stretch_limit_percentage = G_reader_settings:readSetting("screensaver_stretch_limit_percentage"),
+        }
+        PresetStore.save("screensaver", backup.name, backup)
+        PresetStore.saveSettings("screensaver", backup)
+        PresetStore.setActivePreset("screensaver", backup.name)
+        self.config._meta.screensaver_backup_created = true
+        self:saveConfig()
+    end
+
+    -- First-run: backup user's original footer settings as a preset.
+    if not self.config._meta.footer_backup_created then
+        local footer_settings = G_reader_settings:readSetting("footer")
+        if footer_settings then
+            local PresetStore = require("config/preset_store")
+            local util = require("util")
+            if type(self.config.reader_footer) ~= "table" then
+                self.config.reader_footer = {}
+            end
+            local backup = {
+                name = "Backup of Original",
+                builtin = true,
+                footer = util.tableDeepCopy(footer_settings),
+                reader_footer_mode = G_reader_settings:readSetting("reader_footer_mode") or 1,
+                reader_footer_custom_text = G_reader_settings:readSetting("reader_footer_custom_text") or "KOReader",
+                reader_footer_custom_text_repetitions = G_reader_settings:readSetting("reader_footer_custom_text_repetitions") or 1,
+            }
+            PresetStore.save("reader", backup.name, backup)
+            PresetStore.saveSettings("reader", backup)
+            PresetStore.setActivePreset("reader", backup.name)
+            self.config._meta.footer_backup_created = true
+            self:saveConfig()
+        end
+    end
+
+    -- First-run: default sort to recently read, mix files and folders.
+    -- Always override: KOReader ships "title" as its own default, so guarding
+    -- on readSetting() would silently skip this on a fresh install.
+    if not self.config._meta.sort_defaults_applied then
+        G_reader_settings:saveSetting("collate", "access")
+        G_reader_settings:saveSetting("collate_mixed", true)
+        self.config._meta.sort_defaults_applied = true
+        self:saveConfig()
+    end
+
+    -- First-run: default portrait list mode to 5 items per page;
+    -- fresh installs also get a 3×2 portrait mosaic.
+    if not self.config._meta.files_per_page_defaulted then
+        local ok_bim, BookInfoManager = pcall(require, "bookinfomanager")
+        if ok_bim then
+            local defaults = { files_per_page = 5 }
+            if self.config._meta.quickstart_shown_for_version == false then
+                defaults.nb_cols_portrait, defaults.nb_rows_portrait = 3, 2
+            end
+            local ok_fc, FileChooser = pcall(require, "ui/widget/filechooser")
+            for key, value in pairs(defaults) do
+                BookInfoManager:saveSetting(key, value)
+                if ok_fc then FileChooser[key] = value end
+            end
+        end
+        self.config._meta.files_per_page_defaulted = true
+        self:saveConfig()
+    end
+
+    self:_initModules()
+    -- Last-file startup caches document methods before class patches load.
+    if self.ui.rolling and self.document and self.document.setupCallCache then
+        self.document:setupCallCache()
+    end
+    -- TBR is a normal KOReader collection; create it for standard pickers.
+    pcall(function()
+        local tbr_index = require("common/tbr_index")
+        tbr_index.ensureCollection()
+        if not self.config._meta.tbr_collection_migrated then
+            tbr_index.scheduleAudit(nil, function()
+                if tbr_index.isAuditComplete() then
+                    tbr_index.getAll({ include_new = false })
+                    tbr_index.refreshViews(self)
+                end
+            end)
+        end
+    end)
+    logger.perf("Core initialization completed", (os.clock() - started_at) * 1000)
+
+    local function schedule_quickstart_menu_tour(delay)
+        require("ui/uimanager"):scheduleIn(delay, function()
+            local ok, tour = pcall(require, "common/quickstart/menu_tour")
+            if ok then
+                tour.start(self)
+            else
+                logger.warn("failed to load quickstart menu tour:", tour)
+            end
+        end)
+    end
+
+    -- -----------------------------------------------------------------------
+    -- Quickstart / onboarding screen
+    -- -----------------------------------------------------------------------
+    do
+        local function get_plugin_version()
+            if _plugin_version then return _plugin_version end
+            if _plugin_root then
+                local ok, meta = pcall(dofile, _plugin_root .. "/_meta.lua")
+                if ok and type(meta) == "table" and type(meta.version) == "string" then
+                    _plugin_version = meta.version
+                    return _plugin_version
+                end
+            end
+            local ok, meta = pcall(require, "_meta")
+            _plugin_version = (ok and type(meta) == "table" and type(meta.version) == "string")
+                and meta.version or "0.0.0"
+            return _plugin_version
+        end
+
+        local current_ver = get_plugin_version()
+        local shown_ver   = self.config._meta.quickstart_shown_for_version
+
+        -- Normalize sentinel set by manager.lua for existing installs that
+        -- predated the quickstart feature. Persisting current_ver prevents
+        -- false-positive install and update screens on subsequent boots.
+        if shown_ver == "pre-quickstart" then
+            shown_ver = current_ver
+            self.config._meta.quickstart_shown_for_version = current_ver
+            self:saveConfig()
+        end
+
+        local updater_cfg = (type(self.config.updater) == "table") and self.config.updater or nil
+
+        -- One-shot flag written by zen_updater before restart; takes priority
+        -- over version comparison (handles pre-quickstart installs too).
+        local just_updated_ver = updater_cfg and updater_cfg.just_updated_version or ""
+        local from_updater = type(just_updated_ver) == "string" and just_updated_ver ~= ""
+        if from_updater then
+            self.config.updater.just_updated_version = ""
+            self:saveConfig()
+        end
+
+        local pages_to_show
+        local changelog_to_show
+        local is_update = from_updater
+            or (type(shown_ver) == "string" and shown_ver ~= current_ver)
+
+        local update_channel = (type(self.config.updater) == "table"
+            and self.config.updater.update_channel) or "stable"
+        logger.info("current_ver=", current_ver,
+            "shown_ver=", tostring(shown_ver),
+            "just_updated_ver=", tostring(just_updated_ver),
+            "from_updater=", from_updater,
+            "is_update=", is_update,
+            "channel=", update_channel)
+        if shown_ver == false then
+            local ok_pages, pages_mod = pcall(require, "common/quickstart/quickstart_pages")
+            if ok_pages then
+                pages_to_show = pages_mod.build_install_pages({
+                    plugin = self,
+                    config = self.config,
+                })
+            end
+        elseif is_update then
+            local ok_pages, pages_mod = pcall(require, "common/quickstart/quickstart_pages")
+            if ok_pages then
+                -- Strip beta suffix (e.g. "1.0.4-beta2" -> "1.0.4") for changelog lookup.
+                local stable_ver = current_ver:match("^([%d%.]+)")
+                pages_to_show = pages_mod.build_update_pages(current_ver)
+                changelog_to_show = pages_mod.CHANGELOGS and (
+                    pages_mod.CHANGELOGS[current_ver] or pages_mod.CHANGELOGS[stable_ver])
+            end
+        end
+
+        if shown_ver == false and pages_to_show and #pages_to_show > 0 then
+            -- Persist before showing so a force-quit doesn't replay the screen.
+            self.config._meta.quickstart_shown_for_version = current_ver
+            self:saveConfig()
+
+            require("ui/uimanager"):scheduleIn(0.5, function()
+                local ok_qs, QuickstartScreen = pcall(require, "common/quickstart/quickstart_screen")
+                if not ok_qs then return end
+                require("ui/uimanager"):show(QuickstartScreen:new{
+                    pages    = pages_to_show,
+                    on_close = function()
+                        self.config._meta.quickstart_completed = true
+                        self.config._meta.quickstart_menu_tour_pending = true
+                        self.config._meta.quickstart_reader_tour_pending = true
+                        self:saveConfig()
+                        -- scheduleIn(0) lets UIManager finish the close-frame before
+                        -- we force a full repaint and navbar reinject.
+                        require("ui/uimanager"):scheduleIn(0, function()
+                            if shown_ver == false then -- first install defaults
+                                -- Disable CoverBrowser description hint (on by default).
+                                local ok_bim, BookInfoManager = pcall(require, "bookinfomanager")
+                                if ok_bim then
+                                    pcall(BookInfoManager.saveSetting, BookInfoManager,
+                                        "no_hint_description", true)
+                                end
+                                -- Disable auto-show bottom menu in reader.
+                                G_reader_settings:makeFalse("show_bottom_menu")
+                                -- Refresh file manager status bar with the chosen clock format.
+                                local ok_fm2, FileManager2 = pcall(require, "apps/filemanager/filemanager")
+                                local fm2 = ok_fm2 and FileManager2 and FileManager2.instance
+                                if fm2 and type(fm2._updateStatusBar) == "function" then
+                                    fm2:_updateStatusBar()
+                                end
+                            end
+                            local reinject = _G.__ZEN_UI_REINJECT_FM_NAVBAR
+                            if type(reinject) == "function" then
+                                reinject()
+                            else
+                                -- fallback when navbar feature is disabled
+                                local ok, FileManager = pcall(require, "apps/filemanager/filemanager")
+                                local fm = ok and FileManager and FileManager.instance
+                                if fm and type(fm.onHome) == "function" then fm:onHome() end
+                            end
+                            -- Navigate to new home_dir if it was set during quickstart
+                            -- (reinject only repaints; it doesn't change the FM path).
+                            local ok_fm3, FM3 = pcall(require, "apps/filemanager/filemanager")
+                            local fm3 = ok_fm3 and FM3 and FM3.instance
+                            if fm3 and fm3.file_chooser then
+                                local new_home = paths.getHomeDir()
+                                if new_home and new_home ~= "" and new_home ~= fm3.file_chooser.path then
+                                    fm3.file_chooser:changeToPath(new_home)
+                                end
+                            end
+                            schedule_quickstart_menu_tour(0.35)
+                        end)
+                    end,
+                })
+            end)
+        elseif is_update then
+            -- Clear a stale banner left by a manual/external install.
+            zen_updater.clear_update_state(self.config)
+
+            -- Post-update: show the changelog, then any quickstart pages.
+            self.config._meta.quickstart_shown_for_version = current_ver
+            self:saveConfig()
+            logger.info("scheduling for version", current_ver, "pages_to_show=", pages_to_show and #pages_to_show or 0)
+            require("ui/uimanager"):scheduleIn(0.5, function()
+                logger.info("timer fired, requiring zen_screen")
+                local ok_zs, ZenScreen = pcall(require, "common/ui/zen_screen")
+                if not ok_zs then
+                    logger.warn("failed to load zen_screen:", ZenScreen)
+                    return
+                end
+                logger.info("showing ZenScreen")
+                local T = require("ffi/util").template
+                local UIManager = require("ui/uimanager")
+                UIManager:forceRePaint()
+                UIManager:show(ZenScreen:new{
+                    title       = _("ZenOS"),
+                    title_icon  = true,
+                    subtitle    = T(_("Updated to %1"), "v" .. current_ver),
+                    changelog   = (type(changelog_to_show) == "table" and #changelog_to_show > 0)
+                        and changelog_to_show or nil,
+                    scroll_text = build_update_changelog_scroll_text(changelog_to_show),
+                    on_close    = function()
+                        logger.info("closed, pages_to_show=", pages_to_show and #pages_to_show or 0)
+                        if pages_to_show and #pages_to_show > 0 then
+                            local ok_qs, QuickstartScreen = pcall(require, "common/quickstart/quickstart_screen")
+                            if not ok_qs then
+                                logger.warn("failed to load quickstart_screen:", QuickstartScreen)
+                                return
+                            end
+                            logger.info("showing QuickstartScreen")
+                            require("ui/uimanager"):show(QuickstartScreen:new{
+                                pages = pages_to_show,
+                            })
+                        end
+                    end,
+                })
+            end)
+        end
+
+        if shown_ver ~= false and not is_update
+                and self.config._meta.quickstart_menu_tour_pending == true then
+            schedule_quickstart_menu_tour(0.8)
+        end
+    end
+
+    -- Inject ZenOS and Library tabs around Quick Settings.
+    -- Patches setUpdateItemTable once per class so it persists across menu rebuilds.
+    local function find_quicksettings_pos(tab_table)
+        for i, tab in ipairs(tab_table) do
+            for _i, field in ipairs({ "id", "name", "icon" }) do
+                local v = tab[field]
+                if type(v) == "string" then
+                    local norm = v:lower():gsub("[%s_%-]+", "")
+                    if norm == "quicksettings" then
+                        return i
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function take_quicksettings_tab(tab_table)
+        local qs_pos = find_quicksettings_pos(tab_table)
+        if not qs_pos then return nil, nil end
+        return qs_pos, table.remove(tab_table, qs_pos)
+    end
+
+    local function take_tab_by_id(tab_table, id)
+        for i, tab in ipairs(tab_table) do
+            if tab.id == id then
+                return i, table.remove(tab_table, i)
+            end
+        end
+        return nil, nil
+    end
+
+    local function control_replaces_tab(id)
+        return require("common/utils").controlReplacesMenuTab(
+            _zen_plugin_ref and _zen_plugin_ref.config, id)
+    end
+
+    local function zen_panel_hidden()
+        local _cfg = _zen_plugin_ref and _zen_plugin_ref.config
+        local _lc = _cfg and _cfg.lockdown
+        local _ft = _cfg and _cfg.features
+        local hidden_by_lockdown = type(_lc) == "table" and _lc.disable_settings_panel == true
+            and type(_ft) == "table" and _ft.lockdown_mode == true
+        return hidden_by_lockdown or control_replaces_tab("zen_settings")
+    end
+
+    local function flip_lh_rh_icons()
+        local _cfg = _zen_plugin_ref and _zen_plugin_ref.config
+        local _qs = _cfg and _cfg.quick_settings
+        if type(_qs) == "table" and _qs.flip_lh_rh_icon ~= nil then
+            return _qs.flip_lh_rh_icon == true
+        end
+        local _menu = _cfg and _cfg.menu
+        return type(_menu) == "table" and _menu.flip_lh_rh_icons == true
+    end
+
+    local function library_home_icon()
+        return library_navigation.defaultTabIcon(_zen_plugin_ref)
+    end
+
+    local function app_launcher_enabled()
+        local _cfg = _zen_plugin_ref and _zen_plugin_ref.config
+        local _ft = _cfg and _cfg.features
+        return type(_ft) == "table" and _ft.app_launcher == true
+            and not control_replaces_tab("launcher")
+    end
+
+    local function make_zen_settings_tab(m_self)
+        local tab = {
+            id = "zen_ui",
+            icon = zen_updater.has_update() and zen_update_icon or "_zen_settings_tab",
+            remember = false,
+        }
+        tab.callback = function()
+            require("ui/uimanager"):scheduleIn(0, function()
+                local UIManager = require("ui/uimanager")
+                if m_self.menu_container then
+                    UIManager:close(m_self.menu_container)
+                    m_self.menu_container = nil
+                end
+                if _zen_plugin_ref then
+                    require("modules/settings/zen_settings_page").show(_zen_plugin_ref)
+                end
+            end)
+        end
+        return tab
+    end
+
+    local function remove_zen_menu_tabs(m_self)
+        for i = #m_self.tab_item_table, 1, -1 do
+            local tab = m_self.tab_item_table[i]
+            if tab == m_self._zen_tab_item or tab == m_self._zen_home_tab_item then
+                table.remove(m_self.tab_item_table, i)
+            end
+        end
+    end
+
+    local function insert_zen_menu_tabs(m_self, panel_hidden)
+        local home_hidden = control_replaces_tab("library_home")
+        local qs_pos, qs_tab = take_quicksettings_tab(m_self.tab_item_table)
+        local app_tab = select(2, take_tab_by_id(m_self.tab_item_table, "app_launcher"))
+        if not app_launcher_enabled() then
+            app_tab = nil
+        end
+        if qs_pos and not m_self._zen_qs_insert_pos then
+            m_self._zen_qs_insert_pos = qs_pos
+        end
+        local insert_pos = m_self._zen_qs_insert_pos or qs_pos or 1
+        insert_pos = math.min(insert_pos, #m_self.tab_item_table + 1)
+        if flip_lh_rh_icons() then
+            local next_pos = insert_pos
+            if not home_hidden then
+                table.insert(m_self.tab_item_table, next_pos, m_self._zen_home_tab_item)
+                next_pos = next_pos + 1
+            end
+            if not panel_hidden then
+                table.insert(m_self.tab_item_table, next_pos, m_self._zen_tab_item)
+            end
+            if app_tab then
+                table.insert(m_self.tab_item_table, app_tab)
+            end
+            if qs_tab then
+                -- Last tab is pushed to far-right by TouchMenuBar's stretch spacer.
+                table.insert(m_self.tab_item_table, qs_tab)
+            end
+        else
+            if qs_tab then
+                table.insert(m_self.tab_item_table, insert_pos, qs_tab)
+            end
+            local next_pos = qs_tab and (insert_pos + 1) or insert_pos
+            if app_tab then
+                table.insert(m_self.tab_item_table, next_pos, app_tab)
+            end
+            -- Keep Settings beside Library at the far right.
+            if not panel_hidden then
+                table.insert(m_self.tab_item_table, m_self._zen_tab_item)
+            end
+            -- Last tab is pushed to far-right by TouchMenuBar's stretch spacer.
+            if not home_hidden then
+                table.insert(m_self.tab_item_table, m_self._zen_home_tab_item)
+            end
+        end
+    end
+
+    local function refresh_zen_menu_tabs(m_self)
+        if type(m_self.tab_item_table) ~= "table" or not m_self._zen_home_tab_item then return end
+        local panel_hidden = zen_panel_hidden()
+        m_self._zen_home_tab_item.icon = library_home_icon()
+        if not panel_hidden then
+            if not m_self._zen_tab_item then
+                m_self._zen_tab_item = make_zen_settings_tab(m_self)
+            end
+            m_self._zen_tab_item.icon = zen_updater.has_update()
+                and zen_update_icon or "_zen_settings_tab"
+        end
+        remove_zen_menu_tabs(m_self)
+        insert_zen_menu_tabs(m_self, panel_hidden)
+    end
+
+    local function keep_tab_pair_right(touch_menu)
+        local tabs = touch_menu.tab_item_table
+        local bar = touch_menu.bar
+        local group = bar and bar.bar_icon_group
+        local icons = bar and bar.icon_widgets
+        local count = type(tabs) == "table" and #tabs or 0
+        if count < 2 or type(group) ~= "table" or type(icons) ~= "table" then
+            return
+        end
+        local left_id = tabs[count - 1].id
+        local right_id = tabs[count].id
+        if not (left_id == "zen_ui" and right_id == "zen_library_home")
+                and not (left_id == "app_launcher" and right_id == "quicksettings") then return end
+
+        local left_pos
+        local right_pos
+        for i, widget in ipairs(group) do
+            if widget == icons[count - 1] then
+                left_pos = i
+            elseif widget == icons[count] then
+                right_pos = i
+            end
+        end
+        if not left_pos or right_pos ~= left_pos + 4 then return end
+
+        local stretch = table.remove(group, left_pos + 2)
+        local stretch_sep = table.remove(group, left_pos + 2)
+        table.insert(group, left_pos, stretch)
+        table.insert(group, left_pos + 1, stretch_sep)
+        if type(group.resetLayout) == "function" then group:resetLayout() end
+
+        local BD = require("ui/bidi")
+        local function sync_tab_borders(tab_index)
+            local icon = icons[tab_index]
+            local icon_pos
+            local start_seg = 0
+            for i, widget in ipairs(group) do
+                if widget == icon then
+                    icon_pos = i
+                    break
+                end
+                start_seg = start_seg + widget:getSize().w
+            end
+            if not icon_pos then return end
+
+            local end_seg = start_seg + icon:getSize().w
+            if BD.mirroredUILayout() then
+                start_seg, end_seg = bar.width - end_seg, bar.width - start_seg
+            end
+            bar.bar_sep.empty_segments = { { s = start_seg, e = end_seg } }
+
+            local before = group[icon_pos - 1]
+            local after = group[icon_pos + 1]
+            for _i, sep in ipairs(bar.icon_seps) do
+                sep.style = (sep == before or sep == after) and "solid" or "none"
+            end
+        end
+
+        bar._zen_sync_tab_borders = sync_tab_borders
+        if touch_menu.cur_tab then sync_tab_borders(touch_menu.cur_tab) end
+    end
+
+    local TouchMenu = require("ui/widget/touchmenu")
+    if not TouchMenu.__zen_right_tabs_patched then
+        TouchMenu.__zen_right_tabs_patched = true
+        local orig_touch_menu_init = TouchMenu.init
+        TouchMenu.init = function(t_self, ...)
+            orig_touch_menu_init(t_self, ...)
+            keep_tab_pair_right(t_self)
+        end
+        local orig_switch_tab = TouchMenu.switchMenuTab
+        TouchMenu.switchMenuTab = function(t_self, tab_num, ...)
+            local result = orig_switch_tab(t_self, tab_num, ...)
+            local sync_borders = t_self.bar and t_self.bar._zen_sync_tab_borders
+            if sync_borders then sync_borders(tab_num) end
+            return result
+        end
+    end
+
+    local function inject_zen_tab(menu_class)
+        if not menu_class or menu_class.__zen_ui_tab_patched then return end
+        menu_class.__zen_ui_tab_patched = true
+        local orig_sut = menu_class.setUpdateItemTable
+        menu_class.setUpdateItemTable = function(m_self)
+            orig_sut(m_self)
+            if type(m_self.tab_item_table) ~= "table" or not _zen_plugin_ref then return end
+            -- Remove KOReader's default filebrowser tab; our library tab replaces it.
+            for i = #m_self.tab_item_table, 1, -1 do
+                if m_self.tab_item_table[i].id == "filemanager" then
+                    table.remove(m_self.tab_item_table, i)
+                    break
+                end
+            end
+            _zen_menu_instances[m_self] = true
+            local _panel_hidden = zen_panel_hidden()
+            if not _panel_hidden then
+                m_self._zen_tab_item = make_zen_settings_tab(m_self)
+            end
+            local home_tab = { id = "zen_library_home", icon = library_home_icon(), remember = false }
+            home_tab.callback = function()
+                library_navigation.openDefault(m_self.ui, _zen_plugin_ref, function()
+                    local UIManager = require("ui/uimanager")
+                    if m_self.menu_container then
+                        UIManager:close(m_self.menu_container)
+                        m_self.menu_container = nil
+                    end
+                end)
+            end
+            m_self._zen_home_tab_item = home_tab
+            refresh_zen_menu_tabs(m_self)
+        end
+        -- Refresh the zen tab icon on every menu open so it reflects the
+        -- current update state without needing a full tab_item_table rebuild.
+        local orig_show = menu_class.onShowMenu
+        if type(orig_show) == "function" then
+            menu_class.onShowMenu = function(m_self, ...)
+                local refresh_settings = rawget(_G, "__ZEN_UI_REFRESH_SETTINGS")
+                if type(refresh_settings) == "function" then
+                    refresh_settings()
+                end
+                refresh_zen_menu_tabs(m_self)
+                return orig_show(m_self, ...)
+            end
+        end
+    end
+
+    local ok_fm, FileManagerMenu = pcall(require, "apps/filemanager/filemanagermenu")
+    if ok_fm then inject_zen_tab(FileManagerMenu) end
+
+    local ok_rm, ReaderMenu = pcall(require, "apps/reader/modules/readermenu")
+    if ok_rm then inject_zen_tab(ReaderMenu) end
 
     if self.ui and self.ui.menu and self.ui.menu.registerToMainMenu then
         self.ui.menu:registerToMainMenu(self)
     end
 
-    -- Startup hook inside FileManager (when no document is open)
-    if self.ui and not self.ui.document then
-        self:checkPluginConflicts()
-        if self.settings.launch_on_start then
-            UIManager:nextTick(function()
-                self:showHome("home")
-            end)
+    -- Refresh any open settings page and all known zen-tab icons when an update
+    -- is found. Keep icon updates in place because KOReader's MenuSorter
+    -- mutates self.menu_items during sorting (it nils out KOMenu:menu_buttons
+    -- and every consumed leaf), so a second pass crashes in menusorter.lua at
+    -- `ipairs(menu_table["KOMenu:menu_buttons"])`. The onShowMenu patch above
+    -- also refreshes the icon, so this is just for the case where a menu
+    -- instance already exists when the background check finishes.
+    local update_icon = function()
+        local icon = zen_updater.has_update() and zen_update_icon or "_zen_settings_tab"
+        for m_instance in pairs(_zen_menu_instances) do
+            if m_instance._zen_tab_item then
+                m_instance._zen_tab_item.icon = icon
+            end
         end
-    elseif self.ui and self.ui.document then
-        self:registerReaderHooks()
+        local settings_page = rawget(_G, "__ZEN_UI_SETTINGS_PAGE")
+        if settings_page and type(settings_page.updateItems) == "function" then
+            settings_page:updateItems()
+        end
+    end
+    zen_updater._on_update_found = update_icon
+
+    if first_instance then
+        -- Settings whose availability depends on external KOReader state (such as
+        -- the configured archive folder) can ask us to rebuild the cached Zen tab.
+        -- Closures only use process-wide state, so one copy serves every instance.
+        local archive_was_available = paths.getArchiveDir() ~= nil
+        _G.__ZEN_UI_REFRESH_SETTINGS = function(force)
+            local archive_available = paths.getArchiveDir() ~= nil
+            if not force and archive_available == archive_was_available then return end
+            if archive_available and not archive_was_available then
+                _zen_plugin_ref.config.navbar.show_tabs.archive = false
+                _zen_plugin_ref:saveConfig()
+            end
+            archive_was_available = archive_available
+            for m_instance in pairs(_zen_menu_instances) do
+                refresh_zen_menu_tabs(m_instance)
+            end
+            local settings_page = rawget(_G, "__ZEN_UI_SETTINGS_PAGE")
+            if settings_page and type(settings_page.updateItems) == "function" then
+                settings_page:updateItems()
+            end
+            local reinject = rawget(_G, "__ZEN_UI_REINJECT_NAVBARS")
+                or rawget(_G, "__ZEN_UI_REINJECT_FM_NAVBAR")
+            if type(reinject) == "function" then reinject() end
+        end
+
+        -- Startup update check; resume and NetworkConnected re-arm it later.
+        zen_updater.schedule_wakeup_check()
+    end
+
+    -- Signal that ZenOS is loaded while retaining the legacy integration event.
+    do
+        local ok_um, UIManager = pcall(require, "ui/uimanager")
+        local ok_ev, Event = pcall(require, "ui/event")
+        if ok_um and ok_ev then
+            UIManager:broadcastEvent(Event:new("ZenUIReady"))
+            UIManager:broadcastEvent(Event:new("ZenOSReady"))
+        end
     end
 end
 
-function PaperOS:addToMainMenu(menu_items)
-    menu_items.paperos_home = {
-        text = _("AeraOS Home"),
-        sorting_hint = "more_tools",
-        callback = function()
-            self:showHome("home")
-        end,
-    }
-    menu_items.paperos_quick_controls = {
-        text = _("AeraOS Quick Controls"),
-        sorting_hint = "more_tools",
-        callback = function()
-            self:showQuickControls()
-        end,
-    }
-    if self.ui and self.ui.document then
-        menu_items.paperos_reader_hud = {
-            text = _("AeraOS Reader HUD"),
-            sorting_hint = "more_tools",
-            callback = function()
-                self:showReaderOverlay()
-            end,
-        }
+-- addToMainMenu is a no-op; tab injection is done via the FileManagerMenu patch.
+function ZenUI:addToMainMenu(menu_items) -- luacheck: ignore
+end
+
+-- Unpause the shared minute heartbeat once the wake display settles.
+local function resume_clock_timer()
+    require("common/clock_timer").resume()
+end
+
+-- On resume: schedule a background update check (if due + Wi-Fi on).
+function ZenUI:onResume()
+    if self._zenos_brand_inert then return end
+    BatteryStats.resume()
+    zen_updater.schedule_wakeup_check()
+    local ok_incognito, Incognito = pcall(require, "modules/global/patches/incognito_mode")
+    if ok_incognito and type(Incognito.onResume) == "function" then
+        Incognito.onResume(self)
+    end
+    local UIManager = require("ui/uimanager")
+    UIManager:unschedule(resume_clock_timer)
+    UIManager:scheduleIn(2, resume_clock_timer)
+end
+
+-- Wi-Fi came up after a skipped check; the updater ignores repeats while one is pending.
+function ZenUI:onNetworkConnected()
+    if self._zenos_brand_inert then return end
+    zen_updater.on_network_connected()
+end
+
+local function invalidate_annotation_quotes(plugin)
+    local ok_quotes, HomeQuotes = pcall(
+        require, "modules/filebrowser/patches/home/home_quotes"
+    )
+    if ok_quotes and HomeQuotes and HomeQuotes.invalidateAnnotations then
+        -- Reader events concern the open document; FM has none, so invalidate all.
+        local document = plugin.ui and plugin.ui.document
+        HomeQuotes.invalidateAnnotations(document and document.file or nil)
+    end
+    refresh_home_date_dependent(plugin, true)
+end
+
+function ZenUI:onAnnotationsModified()
+    if self._zenos_brand_inert then return end
+    invalidate_annotation_quotes(self)
+end
+
+function ZenUI:onBookMetadataChanged()
+    if self._zenos_brand_inert then return end
+    pcall(function() require("common/tbr_index").invalidateStatusCache() end)
+    local home = self._zen_shared and self._zen_shared.home
+    if home and type(home.invalidateTBRCache) == "function" then
+        home.invalidateTBRCache()
     end
 end
 
-function PaperOS:registerReaderHooks()
-    if self._reader_hooks_registered then
-        return
-    end
-    self._reader_hooks_registered = true
+function ZenUI:onCloseDocument()
+    if self._zenos_brand_inert then return end
+    invalidate_annotation_quotes(self)
+end
 
-    local function top_swipe_range()
-        local sw, sh = Theme:screenSize()
-        return Geom:new{ x = 0, y = 0, w = sw, h = math.floor(sh * 0.14) }
-    end
+-- On suspend: cancel the pending timer so checks don't run while asleep.
+-- action: "flush" writes pending library snapshots; "cancel" drops them for good.
+local function item_table_cache_persist(action)
+    local FileChooser = package.loaded["ui/widget/filechooser"]
+    local fn = FileChooser and FileChooser["_zen_" .. action .. "_item_table_cache_persist"]
+    if type(fn) == "function" then fn(FileChooser) end
+end
 
-    local function bottom_swipe_range()
-        local sw, sh = Theme:screenSize()
-        local h = math.floor(sh * 0.14)
-        return Geom:new{ x = 0, y = sh - h, w = sw, h = h }
-    end
-
-    local function top_center_tap_range()
-        local sw, sh = Theme:screenSize()
-        local x0 = math.floor(sw * 0.25)
-        local w = math.floor(sw * 0.50)
-        return Geom:new{ x = x0, y = 0, w = w, h = math.floor(sh * 0.12) }
-    end
-
-    self.ges_events = self.ges_events or {}
-    self.ges_events.PaperOSReaderSwipeDown = {
-        GestureRange:new{
-            ges = "swipe",
-            range = top_swipe_range,
-        },
-    }
-    self.ges_events.PaperOSReaderSwipeUp = {
-        GestureRange:new{
-            ges = "swipe",
-            range = bottom_swipe_range,
-        },
-    }
-    if self.settings.minimal_reader then
-        self.ges_events.PaperOSReaderTopTap = {
-            GestureRange:new{
-                ges = "tap",
-                range = top_center_tap_range,
-            },
-        }
+function ZenUI:onSuspend()
+    if self._zenos_brand_inert then return end
+    BatteryStats.suspend()
+    zen_updater.cancel_wakeup_check()
+    item_table_cache_persist("flush")
+    local UIManager = require("ui/uimanager")
+    UIManager:unschedule(resume_clock_timer)
+    require("common/clock_timer").pause()
+    require("modules/menu/bluetooth/bluetooth").onSuspend()
+    local ok_incognito, Incognito = pcall(require, "modules/global/patches/incognito_mode")
+    if ok_incognito and type(Incognito.onSuspend) == "function" then
+        Incognito.onSuspend()
     end
 end
 
-function PaperOS:onReaderReady()
-    self:registerReaderHooks()
+function ZenUI:onCharging()
+    if self._zenos_brand_inert then return end
+    BatteryStats.chargingChanged()
 end
 
-function PaperOS:onPaperOSReaderSwipeDown(_, ges)
-    if ges and ges.direction == "south" then
-        self:showQuickControls()
-        return true
+function ZenUI:onNotCharging()
+    if self._zenos_brand_inert then return end
+    BatteryStats.chargingChanged()
+end
+
+local function close_zen_standalone_views(shared)
+    if type(shared) ~= "table" then return end
+    for _i, key in ipairs({ "group_view", "home" }) do
+        local view = shared[key]
+        if view and type(view.closeAll) == "function" then
+            local ok, err = pcall(view.closeAll)
+            if not ok then
+                logger.warn("failed to close standalone view", key, err)
+            end
+        end
     end
-    return false
 end
 
-function PaperOS:onPaperOSReaderSwipeUp(_, ges)
-    if ges and ges.direction == "north" and self.settings and self.settings.minimal_reader and not self.settings.lockdown_mode then
-        self:showReaderOverlay()
-        return true
+function ZenUI:onCloseWidget()
+    if self._zenos_brand_inert then return end
+    BatteryStats.flush()
+    item_table_cache_persist("flush")
+    close_zen_standalone_views(self._zen_shared)
+    local cache = package.loaded["common/docprops_cache"]
+    if cache then cache.close() end
+end
+
+-- KOReader PluginLoader calls this only when the user explicitly chooses
+-- the "delete plugin settings" action during disable/uninstall.
+function ZenUI:deletePluginSettings()
+    zen_updater.cancel_wakeup_check()
+    BatteryStats.stop()
+    zen_updater._on_update_found = nil
+    item_table_cache_persist("cancel")
+
+    if G_reader_settings:readSetting("end_document_action") == "zen_end_book" then
+        G_reader_settings:saveSetting("end_document_action", "book_status")
     end
-    return false
-end
+    local docprops_cache = package.loaded["common/docprops_cache"]
+    if docprops_cache then pcall(docprops_cache.close) end
 
-function PaperOS:onPaperOSReaderTopTap()
-    if self.settings and self.settings.minimal_reader and not self.settings.lockdown_mode then
-        self:showReaderOverlay()
-        return true
-    end
-    return false
-end
+    pcall(BrandMigration.deletePluginSettings)
 
-function PaperOS:onPaperOSShowHome()
-    self:showHome("home")
+    logger.info("deletePluginSettings completed")
     return true
 end
 
-function PaperOS:onPaperOSShowQuickControls()
-    self:showQuickControls()
-    return true
-end
-
-function PaperOS:showHome(tab_id, opts)
-    Data:clearCache()
-    opts = opts or {}
-    if self.shell then
-        if tab_id then
-            self.shell:switchTab(tab_id)
-        else
-            self.shell:rebuild()
-        end
-        return self.shell
-    end
-
-    self.shell = PaperOSShell:new{
-        plugin = self,
-        active_tab = tab_id or "home",
-        restore_state = opts.restore_state,
-    }
-    UIManager:show(self.shell)
-    return self.shell
-end
-
-function PaperOS:returnFromReader()
-    local ret = self.return_state
-    self.return_state = nil
-    if ret and ret.active_tab then
-        return self:showHome(ret.active_tab, { restore_state = ret })
-    end
-    return self:showHome("home")
-end
-
-function PaperOS:closeHome()
-    if self.shell then
-        self.shell:close()
-        self.shell = nil
-        Data:clearCache()
-        collectgarbage("collect")
-        Refresh:full("all")
-    end
-end
-
-function PaperOS:exitToStockUI()
-    self:saveSettings()
-    self:closeHome()
-    local Event = require("ui/event")
-    UIManager:broadcastEvent(Event:new("Exit"))
-    if UIManager.quit then
-        UIManager:quit()
-    end
-end
-
-function PaperOS:showQuickControls(on_close)
-    local qc = QuickControls:new{
-        plugin = self,
-        on_close = on_close,
-    }
-    UIManager:show(qc)
-    return qc
-end
-
-function PaperOS:showBookMenu(book, on_updated)
-    if self.settings and self.settings.lockdown_mode then
-        return nil
-    end
-    local bm = BookMenu:new{
-        plugin = self,
-        book = book,
-        on_updated = on_updated,
-    }
-    UIManager:show(bm)
-    return bm
-end
-
-function PaperOS:showKeyboardSearch(initial_query, on_submit)
-    local kb = KeyboardModal:new{
-        plugin = self,
-        query = initial_query or "",
-        on_submit = on_submit,
-    }
-    UIManager:show(kb)
-    return kb
-end
-
-function PaperOS:onSuspend()
-    -- Pass through cleanly so KOReader native Screensaver displays over PaperOSShell
-    self:saveSettings()
-    Data:clearCache()
-    collectgarbage("collect")
-    return false
-end
-
-function PaperOS:onResume()
-    Hardware:touchActivity()
-    Hardware:recordBatterySample()
-    Hardware:applyLightingSchedule(self.settings and self.settings.lighting_schedule)
-    return false
-end
-
-function PaperOS:onScreenResize()
-    if self.shell then
-        self.shell:rebuild(true)
-        Refresh:full("all")
-    end
-    return false
-end
-
-function PaperOS:showReaderOverlay()
-    local overlay = ReaderOverlay:new{
-        plugin = self,
-        reader_ui = self.ui,
-    }
-    UIManager:show(overlay)
-    return overlay
-end
-
-function PaperOS:openBook(filepath)
-    if not filepath or filepath == "" then
-        return false
-    end
-    Hardware:touchActivity()
-    if self.shell and self.shell.captureSnapshot then
-        self.return_state = self.shell:captureSnapshot()
-    end
-    self:closeHome()
-    local ok, ReaderUI = pcall(require, "apps/reader/readerui")
-    if ok and ReaderUI and ReaderUI.showReader then
-        ReaderUI:showReader(filepath)
-        return true
-    end
-    return false
-end
-
-return PaperOS
+return ZenUI

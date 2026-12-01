@@ -1,6 +1,6 @@
 # AeraOS (`paperos.koplugin`) — Minimalist E-Ink UI for KOReader
 
-**AeraOS** is a clean, minimalist, zero-scroll e-ink UI overhaul for **KOReader**, paired with a 1:1 interactive browser simulator.
+**AeraOS v2.0.0** is built on the full [ZenOS / Zen UI](https://github.com/xZenLabs/zen-os) codebase (licensed under **GPL-3.0**, see [LICENSE.md](LICENSE.md)), restyled in AeraOS's minimalist high-contrast paper-and-ink visual style.
 
 ## Features
 

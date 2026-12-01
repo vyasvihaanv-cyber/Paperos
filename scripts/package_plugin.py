@@ -7,6 +7,7 @@ DIST_DIR = os.path.join(PROJECT_ROOT, "dist")
 ZIP_PATH = os.path.join(DIST_DIR, "paperos.koplugin.zip")
 RELEASE_ZIP_PATH = os.path.join(DIST_DIR, "AeraOS-release.zip")
 README_PATH = os.path.join(PROJECT_ROOT, "README.md")
+LICENSE_PATH = os.path.join(PROJECT_ROOT, "LICENSE.md")
 
 
 def main():
@@ -24,13 +25,16 @@ def main():
                 zf.write(full_path, arcname=rel)
                 rzf.write(full_path, arcname=rel)
                 written.append(rel)
+        extra = 0
         if os.path.exists(README_PATH):
             rzf.write(README_PATH, arcname="README.md")
+            extra += 1
+        if os.path.exists(LICENSE_PATH):
+            rzf.write(LICENSE_PATH, arcname="LICENSE.md")
+            extra += 1
 
-    print(f"Created {ZIP_PATH} with {len(written)} entries:")
-    for entry in written:
-        print(f"  {entry}")
-    print(f"Created {RELEASE_ZIP_PATH} with {len(written) + (1 if os.path.exists(README_PATH) else 0)} entries (includes README.md).")
+    print(f"Created {ZIP_PATH} with {len(written)} entries.")
+    print(f"Created {RELEASE_ZIP_PATH} with {len(written) + extra} entries (includes README.md + LICENSE.md).")
 
 
 if __name__ == "__main__":
