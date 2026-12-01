@@ -540,7 +540,7 @@ function Actions:execute(action_id, ctx)
             ctx.close_qc()
         end
         if shell then
-            shell:switchTab(action_id)
+            shell:switchTab(action_id, { from_nav = ctx.from_nav })
         elseif plugin then
             plugin:showHome(action_id)
         end
@@ -558,7 +558,7 @@ function Actions:execute(action_id, ctx)
             shell = plugin:showHome("settings")
         end
         if shell then
-            shell:openSettingsSubview(subview_map[action_id])
+            shell:openSettingsSubview(subview_map[action_id], { from_nav = ctx.from_nav })
         end
         return true, "ui"
     elseif action_id == "controls" then

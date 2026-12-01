@@ -235,6 +235,7 @@
         activeTab: "home",
         settingsSubview: null,
         subviewPage: 1,
+        returnTab: "home",
         navHistory: [],
         returnFromReaderSnapshot: null,
         readingBookId: null,
@@ -336,6 +337,7 @@
           activeTab: state.activeTab,
           settingsSubview: state.settingsSubview,
           subviewPage: state.subviewPage,
+          returnTab: state.returnTab,
           folder: state.library.currentFolder,
           libPage: state.library.page
         };
@@ -362,6 +364,16 @@
         state.library.page = prev.libPage || 1;
         render("ui", `AeraOSShell:goBack() -> ${state.activeTab}`);
         return true;
+      }
+
+      function exitSettings() {
+        let target = state.returnTab || "home";
+        if (target === "settings") target = "home";
+        state.activeTab = target;
+        state.settingsSubview = null;
+        state.subviewPage = 1;
+        state.navHistory = [];
+        render("ui", `AeraOSShell:exitSettings() -> ${target}`);
       }
 
       function applyLightingSchedule(mode) {
@@ -630,14 +642,17 @@
         parts.push(`${state.hardware.battery}%`);
         parts.push(new Date().toTimeString().slice(0, 5));
 
-        const hasBack = state.navHistory.length > 0;
+        const showTabBar = state.activeTab !== "settings";
+        const hasHistory = state.navHistory.length > 0;
+        const showHeaderBtn = !showTabBar;
+        const headerBtnLabel = hasHistory ? "← Back" : "Done";
 
         return `
           <div class="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b" style="border-color:${p.borderLight}; background:${p.paper};">
             <div class="flex items-center gap-2 min-w-0">
-              ${hasBack ? `
+              ${showHeaderBtn ? `
                 <button data-action="go-back" class="px-2.5 py-0.5 rounded-full border text-xs font-medium shrink-0"
-                        style="border-color:${p.ink}; color:${p.ink}; background:${p.paper};">← Back</button>
+                        style="border-color:${p.ink}; color:${p.ink}; background:${p.paper};">${headerBtnLabel}</button>
               ` : ""}
               <span class="text-sm font-bold tracking-tight truncate" style="color:${p.ink};">${title}</span>
             </div>
@@ -665,7 +680,7 @@
               const label = def ? def.label : id;
               const active = state.activeTab === id;
               return `
-                <button data-nav-action="${id}" class="flex items-center justify-center py-1 min-w-0">
+                <button data-nav-action="${id}" data-from-nav="1" class="flex items-center justify-center py-1 min-w-0">
                   <span class="${textCls} py-1 rounded-full font-semibold truncate"
                         style="background:${active ? p.ink : 'transparent'}; color:${active ? p.paper : p.secondary};">
                     ${label}
@@ -1596,8 +1611,10 @@
         const idx = tabs.indexOf(state.activeTab);
         const nextIdx = idx + delta;
         if (nextIdx >= 0 && nextIdx < tabs.length) {
-          pushHistory();
-          state.activeTab = tabs[nextIdx];
+          const nextTab = tabs[nextIdx];
+          if (nextTab === "settings") state.returnTab = state.activeTab;
+          state.navHistory = [];
+          state.activeTab = nextTab;
           state.settingsSubview = null;
           state.subviewPage = 1;
           render("ui", `AeraOSShell:switchTab("${state.activeTab}")`);
@@ -1659,14 +1676,21 @@
         render("ui", `AeraOS:openBook("${book.title}")`);
       }
 
-      function executeAction(id, fromQuickControls) {
+      function executeAction(id, fromQuickControls, fromNav) {
         const def = getAction(id);
         if (id === "home" || id === "library" || id === "settings") {
           state.quickControlsOpen = false;
           state.readingBookId = null;
           state.readerOverlayOpen = false;
           if (state.activeTab !== id || state.settingsSubview !== null) {
-            pushHistory();
+            if (id === "settings" && state.activeTab !== "settings") {
+              state.returnTab = state.activeTab;
+            }
+            if (fromNav || id !== "settings") {
+              state.navHistory = [];
+            } else {
+              pushHistory();
+            }
             state.activeTab = id;
             state.settingsSubview = null;
             state.subviewPage = 1;
@@ -1679,7 +1703,12 @@
           state.quickControlsOpen = false;
           state.readingBookId = null;
           state.readerOverlayOpen = false;
-          pushHistory();
+          if (fromNav) {
+            if (state.activeTab !== "settings") state.returnTab = state.activeTab;
+            state.navHistory = [];
+          } else {
+            pushHistory();
+          }
           state.activeTab = "settings";
           state.settingsSubview = map[id];
           state.subviewPage = 1;
@@ -1905,7 +1934,7 @@
         }
 
         if (target.dataset.navAction) {
-          executeAction(target.dataset.navAction, false);
+          executeAction(target.dataset.navAction, false, target.dataset.fromNav === "1");
           return;
         }
 
@@ -2048,7 +2077,8 @@
 
         const act = target.dataset.action;
         if (act === "go-back") {
-          goBack();
+          if (state.navHistory.length > 0) goBack();
+          else exitSettings();
         } else if (act === "close-controls") {
           state.quickControlsOpen = false;
           render("ui", "QuickControls:closeDrawer()");
@@ -2135,6 +2165,7 @@
             state.activeTab = ret.activeTab || "home";
             state.settingsSubview = ret.settingsSubview || null;
             state.subviewPage = ret.subviewPage || 1;
+            state.returnTab = ret.returnTab || "home";
             state.library.currentFolder = ret.folder || "root";
             state.library.page = ret.libPage || 1;
             state.navHistory = ret.navHistory || [];

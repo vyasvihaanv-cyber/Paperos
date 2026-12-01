@@ -54,11 +54,13 @@ function PaperOSShell:init()
         total_pages = 1,
     }
     self.nav_history = {}
+    self.return_tab = "home"
 
     if self.restore_state then
         self.active_tab = self.restore_state.active_tab or self.active_tab
         self.settings_subview = self.restore_state.settings_subview
         self.customizer_page = self.restore_state.customizer_page or 1
+        self.return_tab = self.restore_state.return_tab or self.return_tab
         self.library_state.current_dir = self.restore_state.library_dir
         self.library_state.page = self.restore_state.library_page or 1
         if type(self.restore_state.nav_history) == "table" then
@@ -102,6 +104,7 @@ function PaperOSShell:captureSnapshot()
         active_tab = self.active_tab,
         settings_subview = self.settings_subview,
         customizer_page = self.customizer_page,
+        return_tab = self.return_tab,
         library_dir = self.library_state and self.library_state.current_dir or nil,
         library_page = self.library_state and self.library_state.page or 1,
         nav_history = hist_copy,
@@ -145,6 +148,17 @@ function PaperOSShell:goBack()
     return true
 end
 
+function PaperOSShell:exitSettings()
+    local target = self.return_tab or "home"
+    if target == "settings" then
+        target = "home"
+    end
+    self.active_tab = target
+    self.settings_subview = nil
+    self.nav_history = {}
+    self:rebuild()
+end
+
 function PaperOSShell:getNavItems()
     local settings = (self.plugin and self.plugin.settings) or {}
     local raw_ids = settings.nav_items or { "home", "library", "controls", "settings" }
@@ -186,6 +200,9 @@ function PaperOSShell:getSwipeableScreenTabs()
 end
 
 function PaperOSShell:switchAdjacentTab(delta)
+    if self.active_tab == "settings" then
+        return false
+    end
     local tabs = self:getSwipeableScreenTabs()
     if #tabs <= 1 then
         return false
@@ -201,7 +218,7 @@ function PaperOSShell:switchAdjacentTab(delta)
     if next_idx < 1 or next_idx > #tabs then
         return false
     end
-    self:switchTab(tabs[next_idx])
+    self:switchTab(tabs[next_idx], { from_nav = true })
     return true
 end
 
@@ -222,14 +239,21 @@ function PaperOSShell:rebuild(skip_refresh)
         header_title = SUBVIEW_TITLES[self.settings_subview]
     end
 
+    local has_history = (#self.nav_history > 0)
+    local show_header_btn = (not show_tabbar)
     local header = Components.HeaderBar{
         width = sw,
         height = header_h,
         title = header_title,
         settings = settings,
-        show_back = (#self.nav_history > 0),
+        show_back = show_header_btn,
+        back_label = has_history and "<- Back" or "Done",
         on_back = function()
-            self:goBack()
+            if has_history then
+                self:goBack()
+            else
+                self:exitSettings()
+            end
         end,
     }
 
@@ -258,6 +282,7 @@ function PaperOSShell:rebuild(skip_refresh)
                 local _, refresh_mode = Actions:execute(action_id, {
                     plugin = self.plugin,
                     shell = self,
+                    from_nav = true,
                     on_qc_close = function()
                         self:rebuild(true)
                         Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
@@ -296,21 +321,30 @@ end
 function PaperOSShell:switchTab(tab_id, opts)
     opts = opts or {}
     if self.active_tab ~= tab_id or (tab_id == "settings" and self.settings_subview ~= nil) then
-        if not opts.no_history then
+        if tab_id == "settings" and self.active_tab ~= "settings" then
+            self.return_tab = self.active_tab
+        end
+        if opts.from_nav or opts.no_history or tab_id ~= "settings" then
+            self.nav_history = {}
+        else
             self:pushHistory()
         end
         self.active_tab = tab_id
-        if tab_id ~= "settings" then
-            self.settings_subview = nil
-        else
-            self.settings_subview = nil
-        end
+        self.settings_subview = nil
         self:rebuild()
     end
 end
 
-function PaperOSShell:openSettingsSubview(subview_id)
-    self:pushHistory()
+function PaperOSShell:openSettingsSubview(subview_id, opts)
+    opts = opts or {}
+    if opts.from_nav then
+        if self.active_tab ~= "settings" then
+            self.return_tab = self.active_tab
+        end
+        self.nav_history = {}
+    else
+        self:pushHistory()
+    end
     self.active_tab = "settings"
     self.settings_subview = subview_id
     self.customizer_page = 1
@@ -352,6 +386,10 @@ end
 
 function PaperOSShell:onCloseShell()
     if self:goBack() then
+        return true
+    end
+    if self.active_tab == "settings" then
+        self:exitSettings()
         return true
     end
     if self.active_tab ~= "home" then

@@ -600,20 +600,43 @@ function M.run(plugin_root)
     local props = Hardware:getDeviceProperties(plugin.settings)
     assert(#props >= 12 and props[1].value:match("AeraOS"), "Device properties should include AeraOS & battery drain info")
 
-    -- Verify Settings hides bottom nav bar & HeaderBar shows <- Back from history
-    plugin.shell:switchTab("settings")
+    -- Verify Settings hides bottom nav bar, shows "Done" when opened from nav bar,
+    -- shows "<- Back" inside submenus, and NEVER shows Back when nav bar is visible
+    plugin.shell:switchTab("home", { from_nav = true })
+    plugin.shell:switchTab("library", { from_nav = true })
+    plugin.shell:paintTo({}, 0, 0)
+    assert(not has_text(plugin.shell[1][1][1], "<- Back"), "HeaderBar must NOT show <- Back when nav bar is visible")
+
+    plugin.shell:switchTab("settings", { from_nav = true })
     plugin.shell:paintTo({}, 0, 0)
     assert(#plugin.shell[1][1] == 2, "Settings shell must hide bottom nav bar (header + body only)")
-    assert(has_text(plugin.shell[1][1][1], "<- Back"), "HeaderBar must show <- Back button when history exists")
+    assert(has_text(plugin.shell[1][1][1], "Done"), "Settings root opened from nav bar should show Done instead of <- Back")
+    assert(not has_text(plugin.shell[1][1][1], "<- Back"), "Settings root opened from nav bar must NOT show <- Back")
 
+    -- Nav bar shortcut opened directly from nav bar (Device Info) must also show Done, not <- Back
+    Actions:execute("device_info", { plugin = plugin, shell = plugin.shell, from_nav = true })
+    plugin.shell:paintTo({}, 0, 0)
+    assert(has_text(plugin.shell[1][1][1], "Done"), "Settings subview opened from nav bar should show Done instead of <- Back")
+    assert(not has_text(plugin.shell[1][1][1], "<- Back"), "Settings subview opened from nav bar must NOT show <- Back")
+
+    -- Exit via Done returns to Library
+    plugin.shell:exitSettings()
+    assert(plugin.shell.active_tab == "library", "Done should return to return_tab (library)")
+
+    -- Opening Settings root then drilling into subviews shows <- Back inside subviews
+    plugin.shell:switchTab("settings", { from_nav = true })
     for _, sv in ipairs({ "home_cfg", "library_cfg", "appearance", "focus_cfg", "device", "koreader", "nav", "qc" }) do
         plugin.shell:openSettingsSubview(sv)
         plugin.shell:paintTo({}, 0, 0)
         assert(#plugin.shell[1][1] == 2, "Settings subview must hide bottom nav bar")
+        assert(has_text(plugin.shell[1][1][1], "<- Back"), "Settings submenu opened from inside Settings must show <- Back")
     end
     assert(plugin.shell:goBack() == true, "goBack from subview should succeed")
     assert(plugin.shell.settings_subview == "nav", "goBack should restore previous subview")
     while plugin.shell:goBack() do end
+    assert(plugin.shell.active_tab == "settings" and plugin.shell.settings_subview == nil, "Unwinding submenu history returns to Settings root")
+    plugin.shell:exitSettings()
+    assert(plugin.shell.active_tab == "library", "exitSettings returns cleanly from Settings root")
     plugin:setSetting("daily_goal_mins", 45)
     assert(plugin.settings.daily_goal_mins == 45, "Setting update failed")
 

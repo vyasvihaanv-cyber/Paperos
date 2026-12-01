@@ -4,7 +4,7 @@
 
 ## Features
 
-- **Global `← Back` Navigation History (`ui/shell.lua`, `ui/components.lua`):** Every screen tracks a `nav_history` stack with a persistent top-bar `← Back` pill button (plus hardware Back support) to return cleanly across Home, Library subfolders, Settings, and Settings submenus.
+- **Context-Aware Navigation (`ui/shell.lua`, `ui/components.lua`):** No header Back button is shown when the bottom nav bar is visible (`Home`, `Library`); opening `Settings` (or nav-bar Settings shortcuts) from the nav bar hides the nav bar and shows a clean `Done` exit pill, while drilling into Settings submenus or opening Quick Controls customization shows `← Back` to step back cleanly.
 - **Hidden Nav Bar in Settings (`ui/shell.lua`, `ui/settings_view.lua`):** Entering **Settings** or any Settings submenu automatically hides the bottom navigation bar for an unobstructed, zero-scroll view, returning via top `← Back`.
 - **Home Dashboard & Presets (`ui/home_view.lua`):** Choose between `Balanced`, `Minimal`, `Focus`, and `Editorial` Home layouts, toggle Date & Time greeting, Daily Reading Goal bar, 7-day reading streak & sparkline, tappable **Book Strip** sources (`Recent`, `Favorites`, `To Be Read`, `Reading`, `Finished`), tap-to-cycle literary quotes, and monochrome Home paper wallpapers.
 - **Library / Bookshelf & Book Context Menu (`ui/library_view.lua`, `ui/book_menu.lua`):** Configurable Grid density (`2×2`, `3×2`, `3×3`) plus List mode, `All / Reading / Unread / Done / Fav / TBR` filters, `Recent / Title / Author / Progress` sorting, horizontal swipe & physical page-turn button navigation, optional **Zen Root Lock**, and long-press **Book Options** modal (`Open`, `Favorite`, `TBR`, `Status: Unread/Reading/Done`).

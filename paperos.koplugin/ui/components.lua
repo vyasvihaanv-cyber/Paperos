@@ -478,6 +478,7 @@ function Components.HeaderBar(opts)
     table.insert(status_parts, clock_str)
     local status_text = table.concat(status_parts, "  ·  ")
 
+    local back_label = opts.back_label or "<- Back"
     local left_w = opts.show_back and math.floor(w * 0.52) or math.floor(w * 0.40)
     local right_w = w - left_w
 
@@ -487,7 +488,7 @@ function Components.HeaderBar(opts)
     }
     if opts.show_back and opts.on_back then
         table.insert(left_row, Components.PillBadge{
-            text = "<- Back",
+            text = back_label,
             font_size = 11,
             pad_v = 3,
             pad_h = 9,
