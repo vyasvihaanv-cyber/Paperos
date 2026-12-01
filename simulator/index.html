@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PaperOS — KOReader Monochrome E-Ink Simulator</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .eink-font-sans {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    .eink-font-serif {
+      font-family: Georgia, "Times New Roman", Cambria, serif;
+    }
+    .eink-paper-grain {
+      background-image: radial-gradient(rgba(0, 0, 0, 0.03) 1px, transparent 0);
+      background-size: 4px 4px;
+    }
+    @keyframes einkFlashAnim {
+      0% { filter: invert(0); opacity: 1; }
+      28% { filter: invert(1); opacity: 0.96; }
+      58% { filter: invert(0.15); opacity: 0.92; }
+      100% { filter: invert(0); opacity: 1; }
+    }
+    @keyframes einkUiPulse {
+      0% { opacity: 0.84; }
+      100% { opacity: 1; }
+    }
+    .eink-flash {
+      animation: einkFlashAnim 420ms ease-out;
+    }
+    .eink-ui-settle {
+      animation: einkUiPulse 170ms ease-out;
+    }
+    .eink-fast-settle {
+      animation: einkUiPulse 75ms ease-out;
+    }
+    .no-select {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-3 sm:p-5">
+  <div class="max-w-5xl mx-auto space-y-4">
+    <!-- Simulator Workbench Bar -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 class="text-base font-semibold tracking-tight text-[var(--foreground)]">PaperOS E-Ink Simulator</h1>
+          <span class="text-xs px-2 py-0.5 rounded-full border border-[var(--border)] text-[var(--muted-foreground)] font-mono">paperos.koplugin</span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+          Interactive 1:1 prototype of the Lua KOReader UI — tap the top <span class="font-mono">≡ Controls</span> bar or drag down anywhere for Quick Controls.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="inline-flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--background)]" id="device-switcher">
+          <button data-device="clara" class="px-2.5 py-1 rounded-md font-medium transition-colors">Kobo Clara 6"</button>
+          <button data-device="paperwhite" class="px-2.5 py-1 rounded-md font-medium transition-colors">Kindle PW 6.8"</button>
+          <button data-device="libra" class="px-2.5 py-1 rounded-md font-medium transition-colors">Kobo Libra 7"</button>
+        </div>
+        <button id="rotate-btn" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:opacity-80 font-medium">
+          Rotate
+        </button>
+      </div>
+    </header>
+
+    <!-- Live Lua & E-Ink Refresh Telemetry Strip -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center gap-1.5">
+          <span id="telemetry-dot" class="inline-block w-2 h-2 rounded-full bg-[var(--primary)]"></span>
+          <span class="text-[var(--muted-foreground)]">KOReader Refresh:</span>
+          <code id="telemetry-mode" class="font-mono font-semibold text-[var(--foreground)]">Refresh:ui (180ms partial)</code>
+        </div>
+        <span class="text-[var(--border)] hidden sm:inline">|</span>
+        <div class="text-[var(--muted-foreground)] font-mono" id="telemetry-hook">
+          PaperOSShell:init()
+        </div>
+      </div>
+      <div class="flex items-center gap-3 font-mono text-[var(--muted-foreground)]">
+        <span id="telemetry-ghost">Anti-ghost: 1 / 12</span>
+        <button id="force-deghost-btn" class="px-2 py-0.5 rounded border border-[var(--border)] text-[var(--foreground)] hover:opacity-80">
+          De-Ghost
+        </button>
+      </div>
+    </div>
+
+    <!-- Physical E-Reader Hardware Shell -->
+    <div class="flex justify-center py-1">
+      <div id="hardware-chassis" class="relative rounded-[28px] p-4 sm:p-5 shadow-xl border border-neutral-700 bg-neutral-900 transition-all duration-200 no-select">
+        <!-- Hardware Container (Flex adjusts for Libra side buttons + landscape) -->
+        <div id="chassis-inner" class="flex items-center justify-center gap-3">
+          <!-- Simulated E-Ink Display -->
+          <div id="eink-bezel" class="rounded-lg p-1.5 bg-neutral-950 border border-neutral-800 shadow-inner">
+            <div id="eink-screen"
+                 class="relative overflow-hidden rounded-[4px] eink-paper-grain eink-font-sans transition-colors duration-150 flex flex-col"
+                 style="width: 460px; height: 614px;">
+              <!-- Screen content dynamically rendered by JS -->
+            </div>
+          </div>
+
+          <!-- Ergonomic Hardware Page Buttons (shown for Kobo Libra 2) -->
+          <div id="libra-buttons" class="hidden flex-col items-center justify-center gap-4 px-1">
+            <button id="hw-prev-btn" title="Hardware Page Back (LPgBack)"
+                    class="w-7 h-20 rounded-full bg-neutral-800 border border-neutral-600 text-neutral-300 hover:bg-neutral-700 active:scale-95 flex items-center justify-center text-xs font-mono">
+              ▲
+            </button>
+            <span class="text-[11px] font-mono text-neutral-400">PAGE</span>
+            <button id="hw-next-btn" title="Hardware Page Forward (LPgFwd)"
+                    class="w-7 h-20 rounded-full bg-neutral-800 border border-neutral-600 text-neutral-300 hover:bg-neutral-700 active:scale-95 flex items-center justify-center text-xs font-mono">
+              ▼
+            </button>
+          </div>
+        </div>
+
+        <!-- Subtle Hardware Branding -->
+        <div class="mt-2.5 flex items-center justify-between px-2 text-xs text-neutral-400 font-mono">
+          <span id="chassis-label">KOBO CLARA BW · 300 PPI CARTA</span>
+          <span id="chassis-res">460 × 614 (Portrait)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const DEVICES = {
+        clara: { name: "KOBO CLARA BW · 300 PPI CARTA", w: 460, h: 614, libraButtons: false },
+        paperwhite: { name: "KINDLE PAPERWHITE · 300 PPI CARTA", w: 486, h: 648, libraButtons: false },
+        libra: { name: "KOBO LIBRA 2 · ERGONOMIC 300 PPI", w: 500, h: 620, libraButtons: true }
+      };
+
+      const QUOTES = [
+        { text: "A room without books is like a body without a soul.", author: "Marcus Tullius Cicero" },
+        { text: "Books are a uniquely portable magic.", author: "Stephen King" },
+        { text: "I have always imagined that Paradise will be a kind of library.", author: "Jorge Luis Borges" },
+        { text: "There is no friend as loyal as a book.", author: "Ernest Hemingway" },
+        { text: "Reading is a discount ticket to everywhere.", author: "Mary Schmich" },
+        { text: "Once you learn to read, you will be forever free.", author: "Frederick Douglass" }
+      ];
+
+      const SAMPLE_PASSAGES = [
+        "In the quiet margins between twilight and dawn, paper holds its ink with a patience no backlit glass can imitate. Every page turn settles cleanly, leaving only the rhythm of thought and sentence.",
+        "She opened the brass compass beside the map table. The coast of the northern archipelago had shifted twice in a century, yet the old lighthouse kept its bearings against the tide.",
+        "Minimalist interfaces succeed when they disappear: no crowded toolbars, no competing badges, just crisp typography, generous whitespace, and controls that appear only when summoned.",
+        "Chapter IV continued across the ridge. Below them, lanterns flickered in the stone valley like punctuation marks at the end of a long winter.",
+        "By keeping partial e-ink updates scoped to individual sliders and cards, every gesture stays instant while an automatic full-flash governor keeps the canvas free of ghosting."
+      ];
+
+      const state = {
+        device: "clara",
+        landscape: false,
+        activeTab: "home",
+        readingBookId: null,
+        readerOverlayOpen: false,
+        quickControlsOpen: false,
+        quoteIndex: 0,
+        transitionsSinceFlash: 1,
+        hardware: {
+          wifi: true,
+          nightMode: false,
+          frontlightOn: true,
+          brightness: 45,
+          warmth: 25,
+          battery: 88
+        },
+        settings: {
+          launchOnStart: true,
+          zenLockRoot: true,
+          minimalReader: true,
+          dailyGoalMins: 30,
+          showQuote: true,
+          showStats: true,
+          defaultLibraryView: "grid",
+          flashEveryN: 12,
+          readerFontSize: 16,
+          readerSerif: true
+        },
+        library: {
+          filter: "all",
+          sort: "recent",
+          viewMode: "grid",
+          currentFolder: "root",
+          page: 1
+        },
+        stats: {
+          todayMins: 22,
+          streakDays: 6,
+          weekMins: [18, 32, 25, 40, 15, 28, 22]
+        },
+        books: [
+          { id: 1, folder: "root", title: "Dune", author: "Frank Herbert", pages: 612, currentPage: 392, status: "reading", lastOpen: 100 },
+          { id: 2, folder: "root", title: "The Left Hand of Darkness", author: "Ursula K. Le Guin", pages: 304, currentPage: 128, status: "reading", lastOpen: 95 },
+          { id: 3, folder: "root", title: "Project Hail Mary", author: "Andy Weir", pages: 476, currentPage: 476, status: "finished", lastOpen: 90 },
+          { id: 4, folder: "root", title: "The Shadow of the Wind", author: "Carlos Ruiz Zafón", pages: 487, currentPage: 94, status: "reading", lastOpen: 85 },
+          { id: 5, folder: "root", title: "Piranesi", author: "Susanna Clarke", pages: 245, currentPage: 0, status: "unread", lastOpen: 70 },
+          { id: 6, folder: "root", title: "The Remains of the Day", author: "Kazuo Ishiguro", pages: 258, currentPage: 258, status: "finished", lastOpen: 65 },
+          { id: 7, folder: "root", title: "Meditations", author: "Marcus Aurelius", pages: 192, currentPage: 62, status: "reading", lastOpen: 60 },
+          { id: 8, folder: "root", title: "A Wizard of Earthsea", author: "Ursula K. Le Guin", pages: 205, currentPage: 0, status: "unread", lastOpen: 50 },
+          { id: 9, folder: "scifi", title: "The Dispossessed", author: "Ursula K. Le Guin", pages: 387, currentPage: 155, status: "reading", lastOpen: 80 },
+          { id: 10, folder: "scifi", title: "Exhalation", author: "Ted Chiang", pages: 352, currentPage: 0, status: "unread", lastOpen: 45 }
+        ]
+      };
+
+      const screenEl = document.getElementById("eink-screen");
+      const libraButtonsEl = document.getElementById("libra-buttons");
+      const chassisLabelEl = document.getElementById("chassis-label");
+      const chassisResEl = document.getElementById("chassis-res");
+      const telemetryModeEl = document.getElementById("telemetry-mode");
+      const telemetryHookEl = document.getElementById("telemetry-hook");
+      const telemetryGhostEl = document.getElementById("telemetry-ghost");
+
+      function bookPct(b) {
+        if (!b.pages) return 0;
+        return Math.round((b.currentPage / b.pages) * 100);
+      }
+
+      function computePalette() {
+        if (state.hardware.nightMode) {
+          return {
+            paper: "#121212",
+            subtle: "#1f1f1f",
+            ink: "#f2f2f0",
+            secondary: "#b8b8b4",
+            muted: "#848480",
+            borderLight: "#333330",
+            borderStrong: "#f2f2f0"
+          };
+        }
+        const br = state.hardware.frontlightOn ? state.hardware.brightness / 100 : 0;
+        const wm = state.hardware.frontlightOn ? state.hardware.warmth / 100 : 0;
+        const baseL = 228 + Math.round(br * 22);
+        const r = Math.min(255, baseL + Math.round(wm * 14 * (0.25 + br * 0.75)));
+        const g = Math.min(255, baseL + Math.round(wm * 4 * (0.25 + br * 0.75)));
+        const b = Math.max(185, baseL - Math.round(wm * 28 * (0.25 + br * 0.75)));
+        const paper = `rgb(${r}, ${g}, ${b})`;
+        const subtle = `rgb(${Math.max(0, r - 15)}, ${Math.max(0, g - 15)}, ${Math.max(0, b - 15)})`;
+        const borderLight = `rgb(${Math.max(0, r - 34)}, ${Math.max(0, g - 34)}, ${Math.max(0, b - 34)})`;
+        return {
+          paper,
+          subtle,
+          ink: "#141414",
+          secondary: "#4a4a48",
+          muted: "#767672",
+          borderLight,
+          borderStrong: "#141414"
+        };
+      }
+
+      function fireRefresh(kind, hookName) {
+        let actual = kind;
+        const flashLimit = state.settings.flashEveryN;
+
+        if (kind === "ui") {
+          state.transitionsSinceFlash += 1;
+          if (flashLimit > 0 && state.transitionsSinceFlash >= flashLimit) {
+            state.transitionsSinceFlash = 0;
+            actual = "flashui";
+          }
+        } else if (kind === "full" || kind === "flashui") {
+          state.transitionsSinceFlash = 0;
+        }
+
+        const labelMap = {
+          fast: "Refresh:fast (85ms A2 partial)",
+          ui: "Refresh:ui (180ms partial)",
+          flashui: "Refresh:flashui (420ms auto de-ghost)",
+          full: "Refresh:full (480ms full clear)"
+        };
+        telemetryModeEl.textContent = labelMap[actual] || labelMap.ui;
+        telemetryHookEl.textContent = hookName || "PaperOSShell:rebuild()";
+        telemetryGhostEl.textContent = flashLimit === 0
+          ? "Anti-ghost: Manual"
+          : `Anti-ghost: ${state.transitionsSinceFlash} / ${flashLimit}`;
+
+        screenEl.classList.remove("eink-flash", "eink-ui-settle", "eink-fast-settle");
+        void screenEl.offsetWidth;
+        if (actual === "full" || actual === "flashui") {
+          screenEl.classList.add("eink-flash");
+        } else if (actual === "fast") {
+          screenEl.classList.add("eink-fast-settle");
+        } else {
+          screenEl.classList.add("eink-ui-settle");
+        }
+      }
+
+      function applyChassis() {
+        const dev = DEVICES[state.device];
+        const w = state.landscape ? dev.h : dev.w;
+        const h = state.landscape ? dev.w : dev.h;
+        screenEl.style.width = `${w}px`;
+        screenEl.style.height = `${h}px`;
+
+        const inner = document.getElementById("chassis-inner");
+        if (state.landscape) {
+          inner.classList.remove("flex-row");
+          inner.classList.add("flex-col");
+        } else {
+          inner.classList.remove("flex-col");
+          inner.classList.add("flex-row");
+        }
+
+        if (dev.libraButtons) {
+          libraButtonsEl.classList.remove("hidden");
+          libraButtonsEl.classList.add("flex");
+          if (state.landscape) {
+            libraButtonsEl.classList.remove("flex-col");
+            libraButtonsEl.classList.add("flex-row");
+          } else {
+            libraButtonsEl.classList.remove("flex-row");
+            libraButtonsEl.classList.add("flex-col");
+          }
+        } else {
+          libraButtonsEl.classList.add("hidden");
+          libraButtonsEl.classList.remove("flex");
+        }
+
+        chassisLabelEl.textContent = dev.name;
+        chassisResEl.textContent = `${w} × ${h} (${state.landscape ? "Landscape" : "Portrait"})`;
+
+        document.querySelectorAll("#device-switcher button").forEach((btn) => {
+          const active = btn.dataset.device === state.device;
+          btn.style.backgroundColor = active ? "var(--primary)" : "transparent";
+          btn.style.color = active ? "var(--primary-foreground)" : "var(--muted-foreground)";
+        });
+      }
+
+      function getFilteredLibraryItems() {
+        const folders = state.library.currentFolder === "root"
+          ? [{ isFolder: true, id: "scifi", title: "Sci-Fi & Essays", count: state.books.filter(b => b.folder === "scifi").length }]
+          : [];
+
+        let books = state.books.filter((b) => b.folder === state.library.currentFolder);
+        books = books.filter((b) => {
+          const p = bookPct(b);
+          if (state.library.filter === "reading") return p > 0 && p < 100;
+          if (state.library.filter === "unread") return p === 0;
+          if (state.library.filter === "finished") return p >= 100 || b.status === "finished";
+          return true;
+        });
+
+        books.sort((a, b) => {
+          if (state.library.sort === "title") return a.title.localeCompare(b.title);
+          if (state.library.sort === "author") return a.author.localeCompare(b.author);
+          if (state.library.sort === "progress") return bookPct(b) - bookPct(a);
+          return b.lastOpen - a.lastOpen;
+        });
+
+        return [...folders, ...books];
+      }
+
+      function renderCover(book, p, compact) {
+        const pct = bookPct(book);
+        const badge = book.isFolder
+          ? "DIR"
+          : (pct >= 100 ? "DONE" : (pct > 0 ? `${pct}%` : "NEW"));
+        const filled = !book.isFolder && pct > 0;
+        const pad = compact ? "p-2" : "p-2.5";
+        const titleCls = compact ? "text-xs leading-tight" : "text-sm leading-snug";
+
+        return `
+          <div class="relative rounded-lg border ${pad} flex flex-col justify-between overflow-hidden"
+               style="border-color:${p.ink}; background:${book.isFolder ? p.subtle : p.paper}; border-width:${book.isFolder ? '2px' : '1.5px'}; height:100%;">
+            <div class="flex gap-2 items-start">
+              <div class="w-1 shrink-0 rounded-full self-stretch" style="background:${book.isFolder ? p.muted : p.ink}; min-height:28px;"></div>
+              <div class="min-w-0 flex-1">
+                <div class="eink-font-serif font-bold ${titleCls} line-clamp-3" style="color:${p.ink};">${book.title}</div>
+                <div class="text-xs mt-1 truncate" style="color:${p.secondary};">${book.isFolder ? `${book.count} books` : book.author}</div>
+              </div>
+            </div>
+            <div class="flex justify-end mt-1">
+              <span class="px-1.5 py-0.5 rounded-full text-xs font-mono font-semibold"
+                    style="background:${filled ? p.ink : p.subtle}; color:${filled ? p.paper : p.ink}; border:1px solid ${p.ink}; font-size:11px;">
+                ${badge}
+              </span>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderHeader(p) {
+        const titles = { home: "PaperOS", library: "Library", settings: "Zen Settings" };
+        const flStr = state.hardware.frontlightOn ? `☀ ${state.hardware.brightness}%` : "☀ Off";
+        const wifiStr = state.hardware.wifi ? "Wi-Fi" : "Offline";
+        const now = new Date();
+        const clock = now.toTimeString().slice(0, 5);
+
+        return `
+          <div class="shrink-0 flex items-center justify-between px-4 py-2 border-b" style="border-color:${p.borderLight};">
+            <span class="text-sm font-bold tracking-tight" style="color:${p.ink};">${titles[state.activeTab] || "PaperOS"}</span>
+            <button data-action="open-controls"
+                    class="px-2.5 py-0.5 rounded-md text-xs font-medium border transition-transform active:scale-95"
+                    style="border-color:${p.muted}; background:${p.subtle}; color:${p.secondary};">
+              ≡ Controls
+            </button>
+            <span class="text-xs font-mono" style="color:${p.secondary};">${wifiStr} · ${flStr} · ${state.hardware.battery}% · ${clock}</span>
+          </div>
+        `;
+      }
+
+      function renderTabBar(p) {
+        const tabs = [
+          { id: "home", label: "Home" },
+          { id: "library", label: "Library" },
+          { id: "controls", label: "Controls" },
+          { id: "settings", label: "Settings" }
+        ];
+        return `
+          <div class="shrink-0 grid grid-cols-4 border-t px-2 py-1.5" style="border-color:${p.borderLight}; background:${p.paper};">
+            ${tabs.map((t) => {
+              const active = state.activeTab === t.id;
+              return `
+                <button data-tab="${t.id}" class="flex items-center justify-center py-1">
+                  <span class="px-3.5 py-1 rounded-full text-xs font-semibold"
+                        style="background:${active ? p.ink : 'transparent'}; color:${active ? p.paper : p.secondary};">
+                    ${t.label}
+                  </span>
+                </button>
+              `;
+            }).join("")}
+          </div>
+        `;
+      }
+
+      function renderHome(p) {
+        const sortedRecent = [...state.books].sort((a, b) => b.lastOpen - a.lastOpen);
+        const hero = sortedRecent[0];
+        const upNext = sortedRecent.slice(1, 4);
+        const goalPct = Math.min(100, Math.round((state.stats.todayMins / state.settings.dailyGoalMins) * 100));
+        const finishedCount = state.books.filter(b => bookPct(b) >= 100 || b.status === "finished").length;
+        const quote = QUOTES[state.quoteIndex % QUOTES.length];
+        const peak = Math.max(1, ...state.stats.weekMins);
+        const dayLabels = ["M", "T", "W", "T", "F", "S", "S"];
+
+        return `
+          <div class="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+            <div class="rounded-xl border p-3" style="border-color:${p.borderLight}; background:${p.paper};">
+              <div class="flex items-center justify-between">
+                <span class="text-base font-bold" style="color:${p.ink};">Good Afternoon</span>
+                <span class="text-xs font-mono" style="color:${p.secondary};">${state.stats.todayMins} / ${state.settings.dailyGoalMins} min today</span>
+              </div>
+              <div class="mt-2 h-1.5 w-full rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
+                <div class="h-full" style="width:${goalPct}%; background:${p.ink};"></div>
+              </div>
+            </div>
+
+            <div class="rounded-xl border-2 p-3 flex gap-3.5 items-stretch" style="border-color:${p.borderStrong}; background:${p.paper};">
+              <div class="w-24 shrink-0 cursor-pointer" data-open-book="${hero.id}">
+                ${renderCover(hero, p, true)}
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col justify-between py-0.5">
+                <div>
+                  <div class="text-xs font-mono uppercase tracking-wider" style="color:${p.muted};">Continue Reading</div>
+                  <div class="eink-font-serif text-base font-bold truncate mt-0.5" style="color:${p.ink};">${hero.title}</div>
+                  <div class="text-xs truncate" style="color:${p.secondary};">${hero.author}</div>
+                </div>
+                <div class="space-y-1.5 mt-2">
+                  <div class="h-1.5 w-full rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
+                    <div class="h-full" style="width:${bookPct(hero)}%; background:${p.ink};"></div>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-mono" style="color:${p.secondary};">Page ${hero.currentPage} of ${hero.pages} · ${bookPct(hero)}%</span>
+                    <button data-open-book="${hero.id}"
+                            class="px-3 py-1 rounded-full text-xs font-semibold shrink-0"
+                            style="background:${p.ink}; color:${p.paper};">
+                      Resume →
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            ${state.settings.showStats ? `
+              <div class="rounded-xl border p-3 flex items-center justify-between gap-3" style="border-color:${p.borderLight}; background:${p.paper};">
+                <div class="grid grid-cols-3 gap-4">
+                  <div>
+                    <div class="text-base font-bold font-mono" style="color:${p.ink};">${state.stats.streakDays}d</div>
+                    <div class="text-xs" style="color:${p.secondary};">Streak</div>
+                  </div>
+                  <div>
+                    <div class="text-base font-bold font-mono" style="color:${p.ink};">${state.stats.todayMins}m</div>
+                    <div class="text-xs" style="color:${p.secondary};">Today</div>
+                  </div>
+                  <div>
+                    <div class="text-base font-bold font-mono" style="color:${p.ink};">${finishedCount}</div>
+                    <div class="text-xs" style="color:${p.secondary};">Finished</div>
+                  </div>
+                </div>
+                <div class="flex items-end gap-1.5 h-10">
+                  ${state.stats.weekMins.map((m, idx) => {
+                    const hPx = Math.max(4, Math.round((m / peak) * 24));
+                    const isToday = idx === 6;
+                    return `
+                      <div class="flex flex-col items-center gap-0.5">
+                        <div class="w-2.5 rounded-t-sm" style="height:${hPx}px; background:${isToday ? p.ink : p.muted};"></div>
+                        <span style="font-size:10px; color:${isToday ? p.ink : p.muted};">${dayLabels[idx]}</span>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+            ` : ""}
+
+            <div>
+              <div class="text-xs font-mono uppercase tracking-wider mb-1.5" style="color:${p.secondary};">Up Next</div>
+              <div class="grid grid-cols-3 gap-2.5">
+                ${upNext.map((b) => `
+                  <button data-open-book="${b.id}" class="text-left rounded-xl border p-2 flex flex-col gap-1.5 hover:opacity-85" style="border-color:${p.borderLight}; background:${p.paper};">
+                    <div class="h-24 w-full">${renderCover(b, p, true)}</div>
+                    <div class="text-xs font-semibold truncate w-full" style="color:${p.ink};">${b.title}</div>
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+
+            ${state.settings.showQuote ? `
+              <button data-action="next-quote" class="w-full text-left rounded-xl border p-2.5" style="border-color:${p.borderLight}; background:${p.subtle};">
+                <div class="eink-font-serif text-xs italic leading-relaxed" style="color:${p.ink};">"${quote.text}"</div>
+                <div class="text-xs mt-1" style="color:${p.secondary};">— ${quote.author} · tap for next</div>
+              </button>
+            ` : ""}
+          </div>
+        `;
+      }
+
+      function renderLibrary(p) {
+        const items = getFilteredLibraryItems();
+        const perPage = 6;
+        const totalPages = Math.max(1, Math.ceil(items.length / perPage));
+        state.library.page = Math.max(1, Math.min(totalPages, state.library.page));
+        const slice = items.slice((state.library.page - 1) * perPage, state.library.page * perPage);
+
+        const filters = [
+          { id: "all", label: "All" },
+          { id: "reading", label: "Reading" },
+          { id: "unread", label: "Unread" },
+          { id: "finished", label: "Done" }
+        ];
+        const sortLabels = { recent: "Recent", title: "Title", author: "Author", progress: "Progress" };
+        const inSubfolder = state.library.currentFolder !== "root";
+
+        return `
+          <div class="flex-1 flex flex-col overflow-hidden px-4 py-2.5">
+            <div class="shrink-0 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1">
+                ${filters.map((f) => {
+                  const active = state.library.filter === f.id;
+                  return `
+                    <button data-filter="${f.id}" class="px-2.5 py-1 rounded-full text-xs font-medium border"
+                            style="background:${active ? p.ink : p.paper}; color:${active ? p.paper : p.ink}; border-color:${p.ink};">
+                      ${f.label}
+                    </button>
+                  `;
+                }).join("")}
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button data-action="cycle-sort" class="px-2.5 py-1 rounded-full text-xs border"
+                        style="background:${p.subtle}; color:${p.ink}; border-color:${p.borderLight};">
+                  Sort: ${sortLabels[state.library.sort]}
+                </button>
+                <button data-action="toggle-view" class="px-2.5 py-1 rounded-full text-xs font-medium border"
+                        style="background:${p.paper}; color:${p.ink}; border-color:${p.ink};">
+                  ${state.library.viewMode === "grid" ? "List" : "Grid"}
+                </button>
+              </div>
+            </div>
+
+            <div class="shrink-0 flex items-center justify-between py-1.5 text-xs" style="color:${p.secondary};">
+              <div class="flex items-center gap-2">
+                ${inSubfolder ? `
+                  <button data-action="folder-up" class="px-2 py-0.5 rounded-full border font-medium"
+                          style="border-color:${p.ink}; color:${p.ink};">← Up</button>
+                ` : ""}
+                <span class="font-mono">${inSubfolder ? "Library / Sci-Fi & Essays" : "Library Root"}</span>
+              </div>
+              <span class="font-mono">${(!inSubfolder && state.settings.zenLockRoot) ? "Zen Locked" : `${items.length} items`}</span>
+            </div>
+
+            <div class="flex-1 overflow-y-auto py-1">
+              ${slice.length === 0 ? `
+                <div class="h-full flex flex-col items-center justify-center gap-2">
+                  <div class="text-sm font-semibold" style="color:${p.ink};">No matching books</div>
+                  <button data-filter="all" class="px-3 py-1 rounded-full text-xs border" style="border-color:${p.ink}; color:${p.ink};">Show All</button>
+                </div>
+              ` : state.library.viewMode === "grid" ? `
+                <div class="grid grid-cols-3 gap-3 h-full content-start">
+                  ${slice.map((item) => `
+                    <button ${item.isFolder ? `data-open-folder="${item.id}"` : `data-open-book="${item.id}"`}
+                            class="text-left flex flex-col gap-1">
+                      <div class="h-36 w-full">${renderCover(item, p, false)}</div>
+                      <div class="text-xs font-semibold truncate w-full" style="color:${p.ink};">${item.title}</div>
+                      <div class="text-xs truncate w-full" style="color:${p.secondary};">${item.isFolder ? "Folder" : item.author}</div>
+                    </button>
+                  `).join("")}
+                </div>
+              ` : `
+                <div class="divide-y" style="border-color:${p.borderLight};">
+                  ${slice.map((item) => {
+                    const pct = item.isFolder ? 0 : bookPct(item);
+                    const badge = item.isFolder ? "DIR" : (pct >= 100 ? "DONE" : (pct > 0 ? `${pct}%` : "NEW"));
+                    return `
+                      <button ${item.isFolder ? `data-open-folder="${item.id}"` : `data-open-book="${item.id}"`}
+                              class="w-full py-2.5 flex items-center justify-between gap-3 text-left" style="border-color:${p.borderLight};">
+                        <div class="min-w-0 flex-1">
+                          <div class="text-sm font-semibold truncate" style="color:${p.ink};">${item.title}</div>
+                          <div class="text-xs truncate" style="color:${p.secondary};">${item.isFolder ? "Folder · " + item.count + " books" : item.author}</div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                          ${!item.isFolder ? `
+                            <div class="w-16 h-1.5 rounded-full overflow-hidden border" style="border-color:${p.ink}; background:${p.subtle};">
+                              <div class="h-full" style="width:${pct}%; background:${p.ink};"></div>
+                            </div>
+                          ` : ""}
+                          <span class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold"
+                                style="background:${pct > 0 ? p.ink : p.subtle}; color:${pct > 0 ? p.paper : p.ink}; border:1px solid ${p.ink};">
+                            ${badge}
+                          </span>
+                        </div>
+                      </button>
+                    `;
+                  }).join("")}
+                </div>
+              `}
+            </div>
+
+            <div class="shrink-0 flex items-center justify-between pt-2">
+              <button data-action="lib-prev" class="px-3 py-1 rounded-full text-xs border font-medium ${state.library.page <= 1 ? 'opacity-40' : ''}"
+                      style="border-color:${p.ink}; color:${p.ink};">‹ Prev</button>
+              <span class="text-xs font-mono" style="color:${p.secondary};">Page ${state.library.page} of ${totalPages} · ${items.length} items</span>
+              <button data-action="lib-next" class="px-3 py-1 rounded-full text-xs border font-medium ${state.library.page >= totalPages ? 'opacity-40' : ''}"
+                      style="border-color:${p.ink}; color:${p.ink};">Next ›</button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderSettings(p) {
+        const flashLabel = state.settings.flashEveryN === 0 ? "Manual" : `Every ${state.settings.flashEveryN}`;
+        const row = (id, title, sub, pill, filled) => `
+          <button data-setting="${id}" class="w-full px-3 py-2.5 flex items-center justify-between gap-3 text-left">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold" style="color:${p.ink};">${title}</div>
+              <div class="text-xs truncate" style="color:${p.secondary};">${sub}</div>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold shrink-0 border"
+                  style="background:${filled ? p.ink : p.paper}; color:${filled ? p.paper : p.ink}; border-color:${p.ink};">
+              ${pill}
+            </span>
+          </button>
+        `;
+
+        return `
+          <div class="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+            <div class="text-xs font-mono uppercase tracking-wider" style="color:${p.muted};">Startup & Zen Mode</div>
+            <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+              ${row("launchOnStart", "Launch PaperOS on Startup", "Open Zen Home automatically instead of file list", state.settings.launchOnStart ? "ON" : "OFF", state.settings.launchOnStart)}
+              ${row("zenLockRoot", "Zen Lock Library Root", "Prevent browsing above your books directory", state.settings.zenLockRoot ? "LOCKED" : "OPEN", state.settings.zenLockRoot)}
+              ${row("minimalReader", "Minimalist Reader Overlay", "Tap top-center inside a book for Zen HUD", state.settings.minimalReader ? "ON" : "OFF", state.settings.minimalReader)}
+            </div>
+
+            <div class="text-xs font-mono uppercase tracking-wider" style="color:${p.muted};">Dashboard & E-Ink Optimization</div>
+            <div class="rounded-xl border divide-y overflow-hidden" style="border-color:${p.borderLight}; background:${p.paper};">
+              ${row("dailyGoalMins", "Daily Reading Goal", "Target minutes shown on Home Dashboard", `${state.settings.dailyGoalMins} min`, true)}
+              ${row("showQuote", "Show Daily Quote", "Display tap-to-cycle quote card on Home", state.settings.showQuote ? "ON" : "OFF", state.settings.showQuote)}
+              ${row("showStats", "Show 7-Day Stats Strip", "Display streak and weekly sparkline on Home", state.settings.showStats ? "ON" : "OFF", state.settings.showStats)}
+              ${row("defaultLibraryView", "Default Library View", "Choose rounded cover Grid or compact List", state.settings.defaultLibraryView === "grid" ? "Grid" : "List", false)}
+              ${row("flashEveryN", "Anti-Ghost Full Flash", "Automatic full waveform clear cadence", flashLabel, false)}
+            </div>
+
+            <div class="flex items-center justify-center gap-2.5 pt-1">
+              <button data-action="force-deghost" class="px-3.5 py-1.5 rounded-full text-xs font-semibold"
+                      style="background:${p.ink}; color:${p.paper};">
+                Trigger Full E-Ink Refresh
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderReader(p) {
+        const book = state.books.find(b => b.id === state.readingBookId) || state.books[0];
+        const pct = bookPct(book);
+        const passage = SAMPLE_PASSAGES[(book.currentPage + book.id) % SAMPLE_PASSAGES.length];
+        const passage2 = SAMPLE_PASSAGES[(book.currentPage + book.id + 1) % SAMPLE_PASSAGES.length];
+        const fontCls = state.settings.readerSerif ? "eink-font-serif" : "eink-font-sans";
+
+        return `
+          <div class="relative flex-1 flex flex-col justify-between overflow-hidden px-6 py-4">
+            <div class="shrink-0 flex items-center justify-between text-xs pb-2" style="color:${p.muted};">
+              <span class="truncate max-w-[55%]">${book.title}</span>
+              <button data-action="open-controls" class="px-2 py-0.5 rounded border text-xs" style="border-color:${p.borderLight}; color:${p.secondary};">≡ Controls</button>
+              <span class="font-mono">${pct}%</span>
+            </div>
+
+            <div class="relative flex-1 flex items-center">
+              <div class="${fontCls} leading-relaxed space-y-4" style="font-size:${state.settings.readerFontSize}px; color:${p.ink};">
+                <p>${passage}</p>
+                <p>${passage2}</p>
+              </div>
+              <button data-action="reader-prev" title="Previous page" class="absolute inset-y-0 left-0 w-1/4 bg-transparent cursor-pointer"></button>
+              <button data-action="reader-hud" title="Toggle Zen Reader HUD" class="absolute inset-y-0 left-1/4 w-1/2 bg-transparent cursor-pointer"></button>
+              <button data-action="reader-next" title="Next page" class="absolute inset-y-0 right-0 w-1/4 bg-transparent cursor-pointer"></button>
+            </div>
+
+            <div class="shrink-0 flex items-center justify-between text-xs pt-2 border-t font-mono" style="border-color:${p.borderLight}; color:${p.secondary};">
+              <span>p. ${book.currentPage} / ${book.pages}</span>
+              <span>Tap center for HUD · edges turn page</span>
+              <span>${state.hardware.battery}%</span>
+            </div>
+
+            ${state.readerOverlayOpen ? `
+              <div data-action="close-reader-hud" class="absolute inset-0 flex flex-col justify-between p-3" style="background:rgba(0,0,0,0.08);">
+                <div class="rounded-xl border-2 p-2.5 flex items-center justify-between gap-2 shadow-md"
+                     style="border-color:${p.ink}; background:${p.paper};">
+                  <button data-action="exit-reader" class="px-2.5 py-1 rounded-full text-xs font-semibold" style="background:${p.ink}; color:${p.paper};">← Home</button>
+                  <span class="text-xs font-bold truncate flex-1 text-center" style="color:${p.ink};">${book.title}</span>
+                  <button data-action="open-controls" class="px-2.5 py-1 rounded-full text-xs border font-medium" style="border-color:${p.ink}; color:${p.ink};">Controls</button>
+                </div>
+
+                <div class="rounded-xl border-2 p-3 space-y-2.5 shadow-md"
+                     style="border-color:${p.ink}; background:${p.paper};">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold font-mono" style="color:${p.ink};">Page ${book.currentPage} of ${book.pages} (${pct}%)</span>
+                    <div class="flex items-center gap-1.5">
+                      <button data-action="toggle-font-family" class="px-2 py-0.5 rounded-full text-xs border" style="border-color:${p.ink}; color:${p.ink};">
+                        ${state.settings.readerSerif ? "Serif" : "Sans"}
+                      </button>
+                      <button data-action="font-dec" class="px-2 py-0.5 rounded-full text-xs border font-bold" style="border-color:${p.ink}; color:${p.ink};">A-</button>
+                      <button data-action="font-inc" class="px-2 py-0.5 rounded-full text-xs border font-bold" style="border-color:${p.ink}; color:${p.ink};">A+</button>
+                    </div>
+                  </div>
+                  ${renderStepSlider("scrubber", "Jump to Position", pct, `${pct}%`, p)}
+                </div>
+              </div>
+            ` : ""}
+          </div>
+        `;
+      }
+
+      function renderStepSlider(sliderId, label, pct, readout, p) {
+        const segs = Array.from({ length: 10 }, (_, i) => {
+          const val = (i + 1) * 10;
+          const active = pct >= val || (pct > i * 10 && pct > 0);
+          return `
+            <button data-slider="${sliderId}" data-val="${val}"
+                    class="flex-1 h-4 rounded-[3px] border"
+                    style="border-color:${p.ink}; background:${active ? p.ink : p.paper};"></button>
+          `;
+        }).join("");
+
+        return `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold" style="color:${p.ink};">${label}</span>
+              <span class="font-mono" style="color:${p.secondary};">${readout}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button data-slider="${sliderId}" data-val="${Math.max(0, pct - 10)}"
+                      class="w-7 h-6 rounded-full border text-xs font-bold flex items-center justify-center"
+                      style="border-color:${p.ink}; color:${p.ink}; background:${p.paper};">-</button>
+              <div class="flex-1 flex items-center gap-1">${segs}</div>
+              <button data-slider="${sliderId}" data-val="${Math.min(100, pct + 10)}"
+                      class="w-7 h-6 rounded-full border text-xs font-bold flex items-center justify-center"
+                      style="border-color:${p.ink}; color:${p.ink}; background:${p.paper};">+</button>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderQuickControlsDrawer(p) {
+        if (!state.quickControlsOpen) return "";
+
+        const tile = (id, title, sub, active) => `
+          <button data-qc="${id}" class="rounded-xl border py-2 px-1 flex flex-col items-center justify-center text-center"
+                  style="border-color:${p.ink}; background:${active ? p.ink : p.paper}; color:${active ? p.paper : p.ink};">
+            <span class="text-xs font-bold">${title}</span>
+            <span class="text-xs opacity-80">${sub}</span>
+          </button>
+        `;
+
+        const presets = [
+          { id: "daylight", label: "Daylight" },
+          { id: "indoor", label: "Indoor" },
+          { id: "bedtime", label: "Bedtime" },
+          { id: "off", label: "Off" }
+        ];
+
+        return `
+          <div data-action="close-controls-backdrop" class="absolute inset-0 z-20 flex flex-col items-center pt-3 px-3" style="background:rgba(0,0,0,0.12);">
+            <div data-drawer-stop="1" class="w-full rounded-2xl border-2 p-3.5 space-y-3 shadow-xl"
+                 style="border-color:${p.ink}; background:${p.paper};">
+              <div class="flex items-center justify-between pb-2 border-b" style="border-color:${p.borderLight};">
+                <span class="text-sm font-bold" style="color:${p.ink};">Quick Controls</span>
+                <button data-action="close-controls" class="px-2.5 py-0.5 rounded-full border text-xs font-medium"
+                        style="border-color:${p.ink}; color:${p.ink};">Close</button>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2">
+                ${tile("wifi", "Wi-Fi", state.hardware.wifi ? "Connected" : "Off", state.hardware.wifi)}
+                ${tile("night", "Night Mode", state.hardware.nightMode ? "Dark" : "Light", state.hardware.nightMode)}
+                ${tile("frontlight", "Frontlight", state.hardware.frontlightOn ? `${state.hardware.brightness}%` : "Off", state.hardware.frontlightOn)}
+                ${tile("rotation", "Rotation", state.landscape ? "Landscape" : "Portrait", state.landscape)}
+                ${tile("zenlock", "Zen Lock", state.settings.zenLockRoot ? "Locked" : "Unlocked", state.settings.zenLockRoot)}
+                ${tile("deghost", "De-Ghost", "Full Clear", false)}
+              </div>
+
+              <div class="space-y-2.5">
+                ${renderStepSlider("brightness", "Frontlight Brightness", state.hardware.frontlightOn ? state.hardware.brightness : 0, `${state.hardware.frontlightOn ? state.hardware.brightness : 0}%`, p)}
+                ${renderStepSlider("warmth", "Color Warmth", state.hardware.warmth, `${state.hardware.warmth}%`, p)}
+              </div>
+
+              <div class="flex items-center justify-between gap-1.5 pt-1">
+                <span class="text-xs" style="color:${p.secondary};">Presets:</span>
+                <div class="flex items-center gap-1.5">
+                  ${presets.map(pr => `
+                    <button data-preset="${pr.id}" class="px-2.5 py-1 rounded-full border text-xs font-medium"
+                            style="border-color:${p.ink}; color:${p.ink}; background:${p.paper};">${pr.label}</button>
+                  `).join("")}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function render(refreshKind, hookLabel) {
+        applyChassis();
+        const p = computePalette();
+        screenEl.style.backgroundColor = p.paper;
+        screenEl.style.color = p.ink;
+
+        let html = "";
+        if (state.readingBookId !== null) {
+          html = renderReader(p);
+        } else {
+          const body = state.activeTab === "library"
+            ? renderLibrary(p)
+            : (state.activeTab === "settings" ? renderSettings(p) : renderHome(p));
+          html = `${renderHeader(p)}${body}${renderTabBar(p)}`;
+        }
+        html += renderQuickControlsDrawer(p);
+        screenEl.innerHTML = html;
+
+        if (refreshKind) {
+          fireRefresh(refreshKind, hookLabel);
+        }
+      }
+
+      function turnReaderPage(delta) {
+        if (state.readingBookId === null) {
+          if (state.activeTab === "library") {
+            const items = getFilteredLibraryItems();
+            const totalPages = Math.max(1, Math.ceil(items.length / 6));
+            const next = Math.max(1, Math.min(totalPages, state.library.page + delta));
+            if (next !== state.library.page) {
+              state.library.page = next;
+              render("ui", delta > 0 ? "LibraryView:onNextPage()" : "LibraryView:onPrevPage()");
+            }
+          }
+          return;
+        }
+        const book = state.books.find(b => b.id === state.readingBookId);
+        if (!book) return;
+        book.currentPage = Math.max(1, Math.min(book.pages, book.currentPage + delta));
+        if (book.currentPage >= book.pages) book.status = "finished";
+        else if (book.currentPage > 0) book.status = "reading";
+        render("ui", delta > 0 ? "ReaderUI:onNextPage()" : "ReaderUI:onPrevPage()");
+      }
+
+      screenEl.addEventListener("click", (e) => {
+        const target = e.target.closest("[data-tab],[data-action],[data-open-book],[data-open-folder],[data-filter],[data-setting],[data-qc],[data-slider],[data-preset]");
+        if (!target) return;
+
+        if (target.dataset.action === "close-controls-backdrop") {
+          if (e.target === target) {
+            state.quickControlsOpen = false;
+            render("ui", "QuickControls:closeDrawer()");
+          }
+          return;
+        }
+
+        const tab = target.dataset.tab;
+        if (tab) {
+          if (tab === "controls") {
+            state.quickControlsOpen = true;
+            render("ui", "QuickControls:onShow()");
+          } else {
+            state.activeTab = tab;
+            render("ui", `PaperOSShell:switchTab("${tab}")`);
+          }
+          return;
+        }
+
+        if (target.dataset.openBook) {
+          const id = Number(target.dataset.openBook);
+          const book = state.books.find(b => b.id === id);
+          if (book) {
+            book.lastOpen = Date.now();
+            if (book.currentPage === 0) book.currentPage = 1;
+            state.readingBookId = id;
+            state.readerOverlayOpen = false;
+            render("ui", `PaperOS:openBook("${book.title}")`);
+          }
+          return;
+        }
+
+        if (target.dataset.openFolder) {
+          state.library.currentFolder = target.dataset.openFolder;
+          state.library.page = 1;
+          render("ui", "LibraryView:enterFolder()");
+          return;
+        }
+
+        if (target.dataset.filter) {
+          state.library.filter = target.dataset.filter;
+          state.library.page = 1;
+          render("ui", `LibraryView:filter("${state.library.filter}")`);
+          return;
+        }
+
+        if (target.dataset.setting) {
+          const s = target.dataset.setting;
+          if (s === "dailyGoalMins") {
+            const steps = [15, 30, 45, 60];
+            state.settings.dailyGoalMins = steps[(steps.indexOf(state.settings.dailyGoalMins) + 1) % steps.length];
+          } else if (s === "flashEveryN") {
+            const steps = [8, 12, 20, 0];
+            state.settings.flashEveryN = steps[(steps.indexOf(state.settings.flashEveryN) + 1) % steps.length];
+          } else if (s === "defaultLibraryView") {
+            state.settings.defaultLibraryView = state.settings.defaultLibraryView === "grid" ? "list" : "grid";
+            state.library.viewMode = state.settings.defaultLibraryView;
+          } else {
+            state.settings[s] = !state.settings[s];
+          }
+          render("fast", `SettingsView:update("${s}")`);
+          return;
+        }
+
+        if (target.dataset.qc) {
+          const q = target.dataset.qc;
+          if (q === "wifi") {
+            state.hardware.wifi = !state.hardware.wifi;
+            render("fast", "Hardware:toggleWifi()");
+          } else if (q === "night") {
+            state.hardware.nightMode = !state.hardware.nightMode;
+            render("full", "Hardware:toggleNightMode()");
+          } else if (q === "frontlight") {
+            state.hardware.frontlightOn = !state.hardware.frontlightOn;
+            render("fast", "Hardware:toggleFrontlight()");
+          } else if (q === "rotation") {
+            state.landscape = !state.landscape;
+            render("ui", "Hardware:toggleRotation()");
+          } else if (q === "zenlock") {
+            state.settings.zenLockRoot = !state.settings.zenLockRoot;
+            render("fast", "PaperOS:toggleSetting('zen_lock_root')");
+          } else if (q === "deghost") {
+            render("full", "Refresh:full('all')");
+          }
+          return;
+        }
+
+        if (target.dataset.slider) {
+          const sid = target.dataset.slider;
+          const val = Number(target.dataset.val);
+          if (sid === "brightness") {
+            state.hardware.brightness = val;
+            state.hardware.frontlightOn = val > 0;
+            render("fast", `Hardware:setBrightnessPct(${val})`);
+          } else if (sid === "warmth") {
+            state.hardware.warmth = val;
+            render("fast", `Hardware:setWarmthPct(${val})`);
+          } else if (sid === "scrubber") {
+            const book = state.books.find(b => b.id === state.readingBookId);
+            if (book) {
+              book.currentPage = Math.max(1, Math.min(book.pages, Math.round((val / 100) * book.pages)));
+              render("fast", `ReaderOverlay:GotoPercent(${val})`);
+            }
+          }
+          return;
+        }
+
+        if (target.dataset.preset) {
+          const pr = target.dataset.preset;
+          if (pr === "daylight" || pr === "off") {
+            state.hardware.frontlightOn = false;
+            state.hardware.brightness = 0;
+            state.hardware.warmth = 0;
+          } else if (pr === "indoor") {
+            state.hardware.frontlightOn = true;
+            state.hardware.brightness = 45;
+            state.hardware.warmth = 20;
+          } else if (pr === "bedtime") {
+            state.hardware.frontlightOn = true;
+            state.hardware.brightness = 20;
+            state.hardware.warmth = 85;
+          }
+          render("fast", `Hardware:applyLightingPreset("${pr}")`);
+          return;
+        }
+
+        const act = target.dataset.action;
+        if (act === "open-controls") {
+          state.quickControlsOpen = true;
+          render("ui", "QuickControls:onShow()");
+        } else if (act === "close-controls") {
+          state.quickControlsOpen = false;
+          render("ui", "QuickControls:closeDrawer()");
+        } else if (act === "next-quote") {
+          state.quoteIndex = (state.quoteIndex + 1) % QUOTES.length;
+          render("fast", "HomeView:nextQuote()");
+        } else if (act === "cycle-sort") {
+          const order = ["recent", "title", "author", "progress"];
+          state.library.sort = order[(order.indexOf(state.library.sort) + 1) % order.length];
+          state.library.page = 1;
+          render("ui", `LibraryView:sort("${state.library.sort}")`);
+        } else if (act === "toggle-view") {
+          state.library.viewMode = state.library.viewMode === "grid" ? "list" : "grid";
+          state.library.page = 1;
+          render("ui", `LibraryView:viewMode("${state.library.viewMode}")`);
+        } else if (act === "folder-up") {
+          state.library.currentFolder = "root";
+          state.library.page = 1;
+          render("ui", "LibraryView:folderUp()");
+        } else if (act === "lib-prev") {
+          turnReaderPage(-1);
+        } else if (act === "lib-next") {
+          turnReaderPage(1);
+        } else if (act === "force-deghost") {
+          render("full", "Refresh:full('all')");
+        } else if (act === "reader-prev") {
+          turnReaderPage(-1);
+        } else if (act === "reader-next") {
+          turnReaderPage(1);
+        } else if (act === "reader-hud") {
+          if (state.settings.minimalReader) {
+            state.readerOverlayOpen = !state.readerOverlayOpen;
+            render("ui", "ReaderOverlay:onShow()");
+          }
+        } else if (act === "close-reader-hud") {
+          if (e.target === target) {
+            state.readerOverlayOpen = false;
+            render("ui", "ReaderOverlay:closeOverlay()");
+          }
+        } else if (act === "exit-reader") {
+          state.readingBookId = null;
+          state.readerOverlayOpen = false;
+          state.activeTab = "home";
+          render("ui", "PaperOS:showHome()");
+        } else if (act === "font-inc") {
+          state.settings.readerFontSize = Math.min(24, state.settings.readerFontSize + 1);
+          render("ui", "ReaderOverlay:IncreaseFontSize(1)");
+        } else if (act === "font-dec") {
+          state.settings.readerFontSize = Math.max(12, state.settings.readerFontSize - 1);
+          render("ui", "ReaderOverlay:DecreaseFontSize(1)");
+        } else if (act === "toggle-font-family") {
+          state.settings.readerSerif = !state.settings.readerSerif;
+          render("ui", "ReaderOverlay:toggleFontFace()");
+        }
+      });
+
+      let pointerStartY = null;
+      screenEl.addEventListener("pointerdown", (e) => {
+        const rect = screenEl.getBoundingClientRect();
+        if (e.clientY - rect.top <= rect.height * 0.22) {
+          pointerStartY = e.clientY;
+        } else {
+          pointerStartY = null;
+        }
+      });
+      screenEl.addEventListener("pointerup", (e) => {
+        if (pointerStartY !== null && e.clientY - pointerStartY > 36) {
+          state.quickControlsOpen = true;
+          render("ui", "QuickControls:onSwipeDown()");
+        }
+        pointerStartY = null;
+      });
+
+      document.getElementById("device-switcher").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-device]");
+        if (!btn) return;
+        state.device = btn.dataset.device;
+        render("ui", `Device:select("${state.device}")`);
+      });
+
+      document.getElementById("rotate-btn").addEventListener("click", () => {
+        state.landscape = !state.landscape;
+        render("ui", "Hardware:toggleRotation()");
+      });
+
+      document.getElementById("force-deghost-btn").addEventListener("click", () => {
+        render("full", "Refresh:full('all')");
+      });
+
+      document.getElementById("hw-prev-btn").addEventListener("click", () => turnReaderPage(-1));
+      document.getElementById("hw-next-btn").addEventListener("click", () => turnReaderPage(1));
+
+      render("ui", "PaperOSShell:init()");
+    })();
+  </script>
+</body>
+</html>

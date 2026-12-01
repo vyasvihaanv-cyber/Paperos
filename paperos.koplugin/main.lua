@@ -1,0 +1,289 @@
+-- Ensure plugin-local core/* and ui/* modules resolve cleanly inside KOReader & Lua 5.1
+local _src = debug and debug.getinfo and debug.getinfo(1, "S").source or ""
+local _plugin_dir = _src:match("^@?(.*)[/\\][^/\\]+$")
+if _plugin_dir and _plugin_dir ~= "" then
+    local norm_dir = _plugin_dir:gsub("\\", "/")
+    local pattern = norm_dir .. "/?.lua"
+    if not package.path:find(pattern, 1, true) then
+        package.path = pattern .. ";" .. package.path
+    end
+end
+
+local DataStorage = require("datastorage")
+local Dispatcher = require("dispatcher")
+local Geom = require("ui/geometry")
+local GestureRange = require("ui/gesturerange")
+local InfoMessage = require("ui/widget/infomessage")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local LuaSettings = require("luasettings")
+local UIManager = require("ui/uimanager")
+local _ = require("gettext")
+
+local Data = require("core/data")
+local PaperOSShell = require("ui/shell")
+local QuickControls = require("ui/quick_controls")
+local ReaderOverlay = require("ui/reader_overlay")
+local Refresh = require("core/refresh")
+local Theme = require("core/theme")
+
+local DEFAULT_SETTINGS = {
+    launch_on_start = true,
+    zen_lock_root = true,
+    minimal_reader = true,
+    daily_goal_mins = 30,
+    show_quote = true,
+    show_stats = true,
+    flash_every_n = 12,
+    default_library_view = "grid",
+}
+
+local PaperOS = InputContainer:extend{
+    name = "paperos",
+    is_doc_only = false,
+}
+
+function PaperOS:loadSettings()
+    local path = DataStorage:getSettingsDir() .. "/paperos_settings.lua"
+    self._settings_store = LuaSettings:open(path)
+    self.settings = {}
+    for k, default_v in pairs(DEFAULT_SETTINGS) do
+        local v = self._settings_store:readSetting(k)
+        if v == nil then
+            self.settings[k] = default_v
+        else
+            self.settings[k] = v
+        end
+    end
+    local home_dir = self._settings_store:readSetting("home_dir")
+    if home_dir ~= nil then
+        self.settings.home_dir = home_dir
+    end
+end
+
+function PaperOS:saveSettings()
+    if not self._settings_store then
+        return
+    end
+    for k, v in pairs(self.settings) do
+        self._settings_store:saveSetting(k, v)
+    end
+    self._settings_store:flush()
+end
+
+function PaperOS:setSetting(key, value)
+    self.settings[key] = value
+    self:saveSettings()
+end
+
+function PaperOS:toggleSetting(key)
+    self.settings[key] = not self.settings[key]
+    self:saveSettings()
+    return self.settings[key]
+end
+
+function PaperOS:checkPluginConflicts()
+    local conflicts = {}
+    if package.loaded["plugins/zenos.koplugin/main"] or package.loaded["zenos"] then
+        table.insert(conflicts, "ZenOS")
+    end
+    if package.loaded["plugins/projecttitle.koplugin/main"] or package.loaded["projecttitle"] then
+        table.insert(conflicts, "Project: Title")
+    end
+    if #conflicts > 0 and not self._warned_conflict then
+        self._warned_conflict = true
+        UIManager:show(InfoMessage:new{
+            text = string.format(
+                _("PaperOS detected another full-UI plugin (%s). Disable one in Plugin Management to avoid hook conflicts."),
+                table.concat(conflicts, ", ")
+            ),
+            timeout = 5,
+        })
+    end
+end
+
+function PaperOS:onDispatcherRegisterActions()
+    Dispatcher:registerAction("paperos_home", {
+        category = "none",
+        event = "PaperOSShowHome",
+        title = _("PaperOS: Open Home"),
+        general = true,
+    })
+    Dispatcher:registerAction("paperos_quick_controls", {
+        category = "none",
+        event = "PaperOSShowQuickControls",
+        title = _("PaperOS: Quick Controls"),
+        general = true,
+    })
+end
+
+function PaperOS:init()
+    self:loadSettings()
+    self:onDispatcherRegisterActions()
+
+    if self.ui and self.ui.menu and self.ui.menu.registerToMainMenu then
+        self.ui.menu:registerToMainMenu(self)
+    end
+
+    -- Startup hook inside FileManager (when no document is open)
+    if self.ui and not self.ui.document then
+        self:checkPluginConflicts()
+        if self.settings.launch_on_start then
+            UIManager:nextTick(function()
+                self:showHome("home")
+            end)
+        end
+    elseif self.ui and self.ui.document then
+        self:registerReaderHooks()
+    end
+end
+
+function PaperOS:addToMainMenu(menu_items)
+    menu_items.paperos_home = {
+        text = _("PaperOS Home"),
+        sorting_hint = "more_tools",
+        callback = function()
+            self:showHome("home")
+        end,
+    }
+    menu_items.paperos_quick_controls = {
+        text = _("PaperOS Quick Controls"),
+        sorting_hint = "more_tools",
+        callback = function()
+            self:showQuickControls()
+        end,
+    }
+    if self.ui and self.ui.document then
+        menu_items.paperos_reader_hud = {
+            text = _("PaperOS Reader HUD"),
+            sorting_hint = "more_tools",
+            callback = function()
+                self:showReaderOverlay()
+            end,
+        }
+    end
+end
+
+function PaperOS:registerReaderHooks()
+    if self._reader_hooks_registered then
+        return
+    end
+    self._reader_hooks_registered = true
+
+    local function top_swipe_range()
+        local sw, sh = Theme:screenSize()
+        return Geom:new{ x = 0, y = 0, w = sw, h = math.floor(sh * 0.14) }
+    end
+
+    local function top_center_tap_range()
+        local sw, sh = Theme:screenSize()
+        local x0 = math.floor(sw * 0.25)
+        local w = math.floor(sw * 0.50)
+        return Geom:new{ x = x0, y = 0, w = w, h = math.floor(sh * 0.12) }
+    end
+
+    self.ges_events = self.ges_events or {}
+    self.ges_events.PaperOSReaderSwipeDown = {
+        GestureRange:new{
+            ges = "swipe",
+            range = top_swipe_range,
+        },
+    }
+    if self.settings.minimal_reader then
+        self.ges_events.PaperOSReaderTopTap = {
+            GestureRange:new{
+                ges = "tap",
+                range = top_center_tap_range,
+            },
+        }
+    end
+end
+
+function PaperOS:onReaderReady()
+    self:registerReaderHooks()
+end
+
+function PaperOS:onPaperOSReaderSwipeDown(_, ges)
+    if ges and ges.direction == "south" then
+        self:showQuickControls()
+        return true
+    end
+    return false
+end
+
+function PaperOS:onPaperOSReaderTopTap()
+    if self.settings and self.settings.minimal_reader then
+        self:showReaderOverlay()
+        return true
+    end
+    return false
+end
+
+function PaperOS:onPaperOSShowHome()
+    self:showHome("home")
+    return true
+end
+
+function PaperOS:onPaperOSShowQuickControls()
+    self:showQuickControls()
+    return true
+end
+
+function PaperOS:showHome(tab_id)
+    Data:clearCache()
+    if self.shell then
+        if tab_id then
+            self.shell:switchTab(tab_id)
+        else
+            self.shell:rebuild()
+        end
+        return self.shell
+    end
+
+    self.shell = PaperOSShell:new{
+        plugin = self,
+        active_tab = tab_id or "home",
+    }
+    UIManager:show(self.shell)
+    return self.shell
+end
+
+function PaperOS:closeHome()
+    if self.shell then
+        self.shell:close()
+        self.shell = nil
+        Refresh:ui("all", nil, self.settings)
+    end
+end
+
+function PaperOS:showQuickControls(on_close)
+    local qc = QuickControls:new{
+        plugin = self,
+        on_close = on_close,
+    }
+    UIManager:show(qc)
+    return qc
+end
+
+function PaperOS:showReaderOverlay()
+    local overlay = ReaderOverlay:new{
+        plugin = self,
+        reader_ui = self.ui,
+    }
+    UIManager:show(overlay)
+    return overlay
+end
+
+function PaperOS:openBook(filepath)
+    if not filepath or filepath == "" then
+        return false
+    end
+    self:closeHome()
+    local ok, ReaderUI = pcall(require, "apps/reader/readerui")
+    if ok and ReaderUI and ReaderUI.showReader then
+        ReaderUI:showReader(filepath)
+        return true
+    end
+    return false
+end
+
+return PaperOS

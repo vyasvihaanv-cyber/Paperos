@@ -1,0 +1,505 @@
+-- Strict KOReader Lua 5.1 runtime mock and widget invariant verifier
+local M = {}
+
+local installed = {}
+local dirty_calls = {}
+local shown_widgets = {}
+local sent_events = {}
+local saved_settings = {}
+local opened_book_path = nil
+
+-- Helper to build simple class-like tables matching KOReader WidgetContainer:extend
+local function make_class(base)
+    local cls = {}
+    for k, v in pairs(base or {}) do
+        cls[k] = v
+    end
+    cls.__index = cls
+    function cls:extend(sub)
+        sub = sub or {}
+        for k, v in pairs(self) do
+            if sub[k] == nil and k ~= "__index" then
+                sub[k] = v
+            end
+        end
+        sub.super = self
+        sub.__index = sub
+        return sub
+    end
+    function cls:new(obj)
+        obj = obj or {}
+        setmetatable(obj, self)
+        if obj.init then
+            obj:init()
+        end
+        return obj
+    end
+    return cls
+end
+
+local Geom = make_class()
+function Geom:init()
+    self.x = self.x or 0
+    self.y = self.y or 0
+    self.w = self.w or 0
+    self.h = self.h or 0
+end
+function Geom:inRect(rect)
+    return self.x >= rect.x and self.x <= (rect.x + rect.w)
+       and self.y >= rect.y and self.y <= (rect.y + rect.h)
+end
+
+local Widget = make_class()
+function Widget:getSize()
+    return { w = self.width or (self.dimen and self.dimen.w) or 40, h = self.height or (self.dimen and self.dimen.h) or 20 }
+end
+function Widget:paintTo(bb, x, y)
+    if self[1] and self[1].paintTo then
+        self[1]:paintTo(bb, x, y)
+    end
+end
+
+local InputContainer = Widget:extend{}
+local WidgetContainer = Widget:extend{}
+
+local FrameContainer = Widget:extend{}
+function FrameContainer:init()
+    assert(#self <= 1, "INVARIANT VIOLATION: FrameContainer has " .. tostring(#self) .. " positional children (must be <= 1)")
+end
+function FrameContainer:getSize()
+    local pad_h = (self.padding_left or self.padding or 0) + (self.padding_right or self.padding or 0)
+    local pad_v = (self.padding_top or self.padding or 0) + (self.padding_bottom or self.padding or 0)
+    local csz = self[1] and self[1].getSize and self[1]:getSize() or { w = 0, h = 0 }
+    return { w = csz.w + pad_h, h = csz.h + pad_v }
+end
+function FrameContainer:paintTo(bb, x, y)
+    local sz = self:getSize()
+    self.dimen = Geom:new{ x = x, y = y, w = sz.w, h = sz.h }
+    if self[1] and self[1].paintTo then
+        self[1]:paintTo(bb, x + (self.padding_left or self.padding or 0), y + (self.padding_top or self.padding or 0))
+    end
+end
+
+local function make_aligned_container(name)
+    local C = Widget:extend{}
+    function C:init()
+        assert(self.dimen ~= nil, "INVARIANT VIOLATION: " .. name .. " missing dimen")
+        assert(#self <= 1, "INVARIANT VIOLATION: " .. name .. " has " .. tostring(#self) .. " positional children (must be <= 1)")
+    end
+    function C:getSize()
+        return { w = self.dimen.w, h = self.dimen.h }
+    end
+    function C:paintTo(bb, x, y)
+        if self[1] and self[1].paintTo then
+            self[1]:paintTo(bb, x, y)
+        end
+    end
+    return C
+end
+
+local CenterContainer = make_aligned_container("CenterContainer")
+local LeftContainer = make_aligned_container("LeftContainer")
+local RightContainer = make_aligned_container("RightContainer")
+local TopContainer = make_aligned_container("TopContainer")
+local BottomContainer = make_aligned_container("BottomContainer")
+
+local VerticalGroup = Widget:extend{}
+function VerticalGroup:getSize()
+    local max_w, sum_h = 0, 0
+    for _, child in ipairs(self) do
+        local sz = child:getSize()
+        if sz.w > max_w then max_w = sz.w end
+        sum_h = sum_h + sz.h
+    end
+    return { w = max_w, h = sum_h }
+end
+function VerticalGroup:paintTo(bb, x, y)
+    local cur_y = y
+    for _, child in ipairs(self) do
+        local sz = child:getSize()
+        if child.paintTo then child:paintTo(bb, x, cur_y) end
+        cur_y = cur_y + sz.h
+    end
+end
+
+local HorizontalGroup = Widget:extend{}
+function HorizontalGroup:getSize()
+    local sum_w, max_h = 0, 0
+    for _, child in ipairs(self) do
+        local sz = child:getSize()
+        sum_w = sum_w + sz.w
+        if sz.h > max_h then max_h = sz.h end
+    end
+    return { w = sum_w, h = max_h }
+end
+function HorizontalGroup:paintTo(bb, x, y)
+    local cur_x = x
+    for _, child in ipairs(self) do
+        local sz = child:getSize()
+        if child.paintTo then child:paintTo(bb, cur_x, y) end
+        cur_x = cur_x + sz.w
+    end
+end
+
+local OverlapGroup = Widget:extend{}
+function OverlapGroup:init()
+    assert(self.dimen ~= nil, "INVARIANT VIOLATION: OverlapGroup missing dimen")
+end
+function OverlapGroup:getSize()
+    return { w = self.dimen.w, h = self.dimen.h }
+end
+function OverlapGroup:paintTo(bb, x, y)
+    for _, child in ipairs(self) do
+        if child.paintTo then child:paintTo(bb, x, y) end
+    end
+end
+
+local VerticalSpan = Widget:extend{}
+function VerticalSpan:getSize() return { w = 0, h = self.width or 0 } end
+
+local HorizontalSpan = Widget:extend{}
+function HorizontalSpan:getSize() return { w = self.width or 0, h = 0 } end
+
+local LineWidget = Widget:extend{}
+function LineWidget:getSize() return { w = self.dimen and self.dimen.w or 1, h = self.dimen and self.dimen.h or 1 } end
+
+local TextWidget = Widget:extend{}
+function TextWidget:getSize()
+    local txt = self.text or ""
+    local w = math.min(self.max_width or 9999, math.max(8, #txt * 7))
+    return { w = w, h = 18 }
+end
+
+local TextBoxWidget = Widget:extend{}
+function TextBoxWidget:getSize()
+    local txt = self.text or ""
+    local w = self.width or 200
+    local lines = math.max(1, math.ceil((#txt * 7) / math.max(20, w)))
+    return { w = w, h = lines * 18 }
+end
+
+local ImageWidget = Widget:extend{}
+local ProgressWidget = Widget:extend{}
+function ProgressWidget:init()
+    assert(type(self.percentage) == "number", "INVARIANT VIOLATION: ProgressWidget percentage must be number")
+end
+
+local InfoMessage = Widget:extend{}
+local GestureRange = make_class()
+local Event = make_class()
+function Event:new(name, arg)
+    return { name = name, arg = arg }
+end
+
+-- Hardware & Environment State
+local mock_fl_on = true
+local mock_fl_raw = 12
+local mock_warmth_raw = 25
+local mock_wifi_on = true
+local mock_rot_mode = 0
+
+local powerd = {
+    fl_min = 0,
+    fl_max = 24,
+    fl_warmth_min = 0,
+    fl_warmth_max = 100,
+    getCapacity = function() return 88 end,
+    isCharging = function() return false end,
+    isFrontlightOn = function() return mock_fl_on end,
+    frontlightIntensity = function() return mock_fl_raw end,
+    setIntensity = function(_, v) mock_fl_raw = v; mock_fl_on = v > 0 end,
+    turnOffFrontlight = function() mock_fl_on = false end,
+    turnOnFrontlight = function() mock_fl_on = true end,
+    toggleFrontlight = function() mock_fl_on = not mock_fl_on end,
+    frontlightWarmth = function() return mock_warmth_raw end,
+    setWarmth = function(_, v) mock_warmth_raw = v end,
+}
+
+local Screen = {
+    DEVICE_ROTATED_UPRIGHT = 0,
+    DEVICE_ROTATED_CLOCKWISE = 1,
+    DEVICE_ROTATED_COUNTER_CLOCKWISE = 3,
+    scaleBySize = function(_, px) return px end,
+    getWidth = function() return (mock_rot_mode == 1) and 1448 or 1072 end,
+    getHeight = function() return (mock_rot_mode == 1) and 1072 or 1448 end,
+    getRotationMode = function() return mock_rot_mode end,
+    setRotationMode = function(_, m) mock_rot_mode = m end,
+    toggleNightMode = function() end,
+}
+
+local Device = {
+    screen = Screen,
+    home_dir = "/books",
+    getPowerDevice = function() return powerd end,
+    hasFrontlight = function() return true end,
+    hasNaturalLight = function() return true end,
+}
+
+local UIManager = {
+    setDirty = function(_, widget, mode_or_fn)
+        local mode = mode_or_fn
+        local dimen = nil
+        if type(mode_or_fn) == "function" then
+            mode, dimen = mode_or_fn()
+        end
+        table.insert(dirty_calls, { widget = widget, mode = mode, dimen = dimen })
+    end,
+    show = function(_, w)
+        table.insert(shown_widgets, w)
+        if w.onShow then w:onShow() end
+    end,
+    close = function(_, w)
+        if w and w.onCloseWidget then w:onCloseWidget() end
+    end,
+    nextTick = function(_, fn) fn() end,
+    broadcastEvent = function(_, ev) table.insert(sent_events, ev) end,
+    sendEvent = function(_, ev) table.insert(sent_events, ev) end,
+}
+
+_G.G_reader_settings = {
+    _data = { night_mode = false, home_dir = "/books" },
+    isTrue = function(self, k) return self._data[k] == true end,
+    readSetting = function(self, k) return self._data[k] end,
+    saveSetting = function(self, k, v) self._data[k] = v end,
+}
+
+-- Mock library & history data (10 books + 1 folder)
+local mock_books = {}
+for i = 1, 10 do
+    local p = (i <= 7) and ("/books/book" .. i .. ".epub") or ("/books/scifi/book" .. i .. ".epub")
+    mock_books[p] = {
+        doc_props = { title = "Book Title " .. i, authors = "Author " .. ((i % 3) + 1) },
+        percent_finished = (i % 4 == 0) and 1.0 or ((i % 3 == 0) and 0 or (i * 0.08)),
+        doc_pages = 200 + i * 25,
+        summary = { status = (i % 4 == 0) and "complete" or ((i % 3 == 0) and "" or "reading") },
+    }
+end
+
+local mock_lfs = {
+    attributes = function(path, field)
+        if path == "/books" or path == "/books/scifi" then
+            return field == "mode" and "directory" or { mode = "directory", modification = 1000 }
+        end
+        if mock_books[path] then
+            return field == "mode" and "file" or { mode = "file", modification = 2000 }
+        end
+        return nil
+    end,
+    dir = function(path)
+        local list
+        if path == "/books" then
+            list = { ".", "..", ".sdr", "scifi", "book1.epub", "book2.epub", "book3.epub", "book4.epub", "book5.epub", "book6.epub", "book7.epub" }
+        elseif path == "/books/scifi" then
+            list = { ".", "..", "book8.epub", "book9.epub", "book10.epub" }
+        else
+            list = {}
+        end
+        local idx = 0
+        return function()
+            idx = idx + 1
+            return list[idx]
+        end, nil
+    end,
+}
+
+-- Install mocked KOReader modules into package.preload
+local mods = {
+    ["gettext"] = function(s) return s end,
+    ["ffi/blitbuffer"] = {
+        COLOR_BLACK = 0x00,
+        COLOR_WHITE = 0xFF,
+        COLOR_DARK_GRAY = 0x44,
+        COLOR_GRAY = 0x88,
+        COLOR_GRAY_D = 0xDD,
+        COLOR_GRAY_E = 0xEE,
+        gray = function(v) return math.floor(v * 255) end,
+    },
+    ["device"] = Device,
+    ["datastorage"] = { getSettingsDir = function() return "/tmp/koreader" end },
+    ["dispatcher"] = { registerAction = function() end },
+    ["luasettings"] = {
+        open = function(_, path)
+            saved_settings[path] = saved_settings[path] or {}
+            local store = saved_settings[path]
+            return {
+                readSetting = function(_, k) return store[k] end,
+                saveSetting = function(_, k, v) store[k] = v end,
+                flush = function() end,
+            }
+        end,
+    },
+    ["ui/font"] = { getFace = function(_, name, size) return { name = name, size = size } end },
+    ["ui/size"] = { radius = { window = 10 } },
+    ["ui/geometry"] = Geom,
+    ["ui/gesturerange"] = GestureRange,
+    ["ui/event"] = Event,
+    ["ui/uimanager"] = UIManager,
+    ["ui/network/manager"] = {
+        isWifiOn = function() return mock_wifi_on end,
+        toggleWifiOn = function(_, cb) mock_wifi_on = not mock_wifi_on; if cb then cb(mock_wifi_on) end end,
+    },
+    ["ui/widget/container/widgetcontainer"] = WidgetContainer,
+    ["ui/widget/container/inputcontainer"] = InputContainer,
+    ["ui/widget/container/framecontainer"] = FrameContainer,
+    ["ui/widget/container/centercontainer"] = CenterContainer,
+    ["ui/widget/container/leftcontainer"] = LeftContainer,
+    ["ui/widget/container/rightcontainer"] = RightContainer,
+    ["ui/widget/container/topcontainer"] = TopContainer,
+    ["ui/widget/container/bottomcontainer"] = BottomContainer,
+    ["ui/widget/horizontalgroup"] = HorizontalGroup,
+    ["ui/widget/verticalgroup"] = VerticalGroup,
+    ["ui/widget/horizontalspan"] = HorizontalSpan,
+    ["ui/widget/verticalspan"] = VerticalSpan,
+    ["ui/widget/overlapgroup"] = OverlapGroup,
+    ["ui/widget/linewidget"] = LineWidget,
+    ["ui/widget/textwidget"] = TextWidget,
+    ["ui/widget/textboxwidget"] = TextBoxWidget,
+    ["ui/widget/imagewidget"] = ImageWidget,
+    ["ui/widget/progresswidget"] = ProgressWidget,
+    ["ui/widget/infomessage"] = InfoMessage,
+    ["docsettings"] = {
+        open = function(_, path)
+            local data = mock_books[path] or {}
+            return { readSetting = function(_, k) return data[k] end }
+        end,
+    },
+    ["document/documentregistry"] = {
+        hasProvider = function(_, path) return path:match("%.epub$") ~= nil end,
+    },
+    ["readhistory"] = {
+        hist = {
+            { file = "/books/book1.epub", time = 500 },
+            { file = "/books/book2.epub", time = 400 },
+            { file = "/books/book4.epub", time = 300 },
+            { file = "/books/book5.epub", time = 200 },
+        },
+    },
+    ["libs/libkoreader-lfs"] = mock_lfs,
+    ["apps/reader/readerui"] = {
+        showReader = function(_, path) opened_book_path = path end,
+    },
+}
+
+for k, v in pairs(mods) do
+    package.preload[k] = function() return v end
+end
+
+local function find_tapables(widget, list)
+    list = list or {}
+    if type(widget) ~= "table" then return list end
+    if widget.on_tap then
+        table.insert(list, widget)
+    end
+    for _, child in ipairs(widget) do
+        find_tapables(child, list)
+    end
+    return list
+end
+
+function M.run(plugin_root)
+    package.path = plugin_root .. "/?.lua;" .. package.path
+
+    local meta = dofile(plugin_root .. "/_meta.lua")
+    assert(meta.name == "paperos", "Unexpected plugin name")
+
+    local PaperOS = dofile(plugin_root .. "/main.lua")
+    local plugin = PaperOS:new{
+        ui = {
+            menu = { registerToMainMenu = function() end },
+            document = nil,
+        },
+    }
+
+    -- 1. Verify startup shell launched and rendered HomeView cleanly
+    assert(plugin.shell ~= nil, "PaperOS shell should launch on startup")
+    plugin.shell:paintTo({}, 0, 0)
+    assert(plugin.shell.dimen.w == 1072 and plugin.shell.dimen.h == 1448, "Shell dimensions mismatch")
+
+    -- Verify menu registration
+    local menu_items = {}
+    plugin:addToMainMenu(menu_items)
+    assert(menu_items.paperos_home ~= nil and menu_items.paperos_quick_controls ~= nil, "Missing menu items")
+
+    -- 2. Test LibraryView Grid & List modes, filters, sorts, pagination, and Zen Root Lock
+    plugin.shell:switchTab("library")
+    plugin.shell:paintTo({}, 0, 0)
+    assert(plugin.shell.active_tab == "library", "Tab switch to library failed")
+    assert(plugin.shell.library_state.total_pages >= 2, "Expected >= 2 library pages for 8 items")
+
+    -- Next page via hardware key / swipe handler
+    assert(plugin.shell:onNextPage() == true, "Library next page should succeed")
+    assert(plugin.shell.library_state.page == 2, "Library page should be 2")
+    assert(plugin.shell:onPrevPage() == true, "Library prev page should succeed")
+    assert(plugin.shell.library_state.page == 1, "Library page should be 1")
+
+    -- Switch to list mode and test all filters & sorts
+    local Data = require("core/data")
+    plugin.shell.library_state.view_mode = "list"
+    for _, flt in ipairs({ "all", "reading", "unread", "finished" }) do
+        plugin.shell.library_state.filter = flt
+        plugin.shell:rebuild()
+        plugin.shell:paintTo({}, 0, 0)
+    end
+    for _, srt in ipairs({ "recent", "title", "author", "progress" }) do
+        plugin.shell.library_state.sort = srt
+        plugin.shell:rebuild()
+        plugin.shell:paintTo({}, 0, 0)
+    end
+    -- Zen Root Lock check
+    local locked_scan = Data:scanLibrary("/etc", {}, plugin.settings)
+    assert(locked_scan.dir == "/books", "Zen root lock failed to clamp directory")
+
+    -- 3. Test QuickControls drawer, StepSliders, presets, and Refresh governor
+    local Hardware = require("core/hardware")
+    local Refresh = require("core/refresh")
+    dirty_calls = {}
+    local qc = plugin:showQuickControls()
+    qc:paintTo({}, 0, 0)
+    local tapables = find_tapables(qc[1])
+    assert(#tapables >= 20, "Expected interactive tiles + slider segments inside QuickControls")
+
+    -- Test hardware controls & refresh modes
+    local pre_fl = Hardware:getFrontlight()
+    assert(pre_fl.supported and pre_fl.pct == 50, "Frontlight readback mismatch")
+    Hardware:setBrightnessPct(80)
+    assert(Hardware:getFrontlight().pct == 79 or Hardware:getFrontlight().pct == 80, "Brightness set mismatch")
+    Hardware:applyLightingPreset("bedtime")
+    assert(Hardware:getWarmth().pct == 85, "Bedtime warmth preset mismatch")
+    Hardware:toggleNightMode()
+    assert(Hardware:isNightMode() == true, "Night mode toggle failed")
+    assert(dirty_calls[#dirty_calls].mode == "full", "Night mode must trigger full refresh")
+    qc:closeDrawer()
+
+    -- Test anti-ghost flashui governor
+    Refresh.ui_transition_count = 11
+    local m = Refresh:ui(plugin.shell, plugin.shell.dimen, plugin.settings)
+    assert(m == "flashui", "Refresh governor should emit flashui on 12th transition")
+
+    -- 4. Test SettingsView
+    plugin.shell:switchTab("settings")
+    plugin.shell:paintTo({}, 0, 0)
+    plugin:setSetting("daily_goal_mins", 45)
+    assert(plugin.settings.daily_goal_mins == 45, "Setting update failed")
+
+    -- 5. Test ReaderOverlay & openBook
+    plugin:openBook("/books/book1.epub")
+    assert(opened_book_path == "/books/book1.epub", "openBook did not launch ReaderUI")
+    assert(plugin.shell == nil, "PaperOS shell should close when opening a book")
+
+    local reader_plugin = PaperOS:new{
+        ui = {
+            menu = { registerToMainMenu = function() end },
+            document = { getPageCount = function() return 400 end, getProps = function() return { title = "Dune" } end },
+            getCurrentPage = function() return 160 end,
+        },
+    }
+    local overlay = reader_plugin:showReaderOverlay()
+    overlay:paintTo({}, 0, 0)
+    local ov_taps = find_tapables(overlay[1])
+    assert(#ov_taps >= 12, "ReaderOverlay should have interactive scrubber & font controls")
+    overlay:closeOverlay()
+
+    print("ALL LUA INTEGRATION TESTS PASSED")
+end
+
+return M

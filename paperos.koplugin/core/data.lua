@@ -1,0 +1,371 @@
+local DataStorage = require("datastorage")
+local Device = require("device")
+local DocSettings = require("docsettings")
+local DocumentRegistry = require("document/documentregistry")
+local ReadHistory = require("readhistory")
+local lfs = require("libs/libkoreader-lfs")
+
+local Data = {
+    _cache = {},
+    _cache_order = {},
+    _cache_max = 256,
+}
+
+local QUOTES = {
+    { text = "A room without books is like a body without a soul.", author = "Marcus Tullius Cicero" },
+    { text = "So many books, so little time.", author = "Frank Zappa" },
+    { text = "There is no friend as loyal as a book.", author = "Ernest Hemingway" },
+    { text = "Reading is a discount ticket to everywhere.", author = "Mary Schmich" },
+    { text = "One must always be careful of books, and what is inside them, for words have the power to change us.", author = "Cassandra Clare" },
+    { text = "Books are a uniquely portable magic.", author = "Stephen King" },
+    { text = "I have always imagined that Paradise will be a kind of library.", author = "Jorge Luis Borges" },
+    { text = "Once you learn to read, you will be forever free.", author = "Frederick Douglass" },
+    { text = "A reader lives a thousand lives before he dies.", author = "George R. R. Martin" },
+    { text = "Think before you speak. Read before you think.", author = "Fran Lebowitz" },
+    { text = "Words are, of course, the most powerful drug used by mankind.", author = "Rudyard Kipling" },
+    { text = "Sleep is good, he said, and books are better.", author = "George R. R. Martin" },
+}
+
+local function basename(path)
+    return path:match("([^/\\]+)$") or path
+end
+
+local function strip_ext(filename)
+    return filename:gsub("%.[^%.]+$", "")
+end
+
+local function parent_dir(path)
+    local p = path:gsub("[/\\]+$", "")
+    local parent = p:match("^(.*)[/\\][^/\\]+$")
+    if not parent or parent == "" then
+        return "/"
+    end
+    return parent
+end
+
+local function normalize_path(path)
+    if not path or path == "" then
+        return "/"
+    end
+    local p = path:gsub("\\", "/"):gsub("/+$", "")
+    if p == "" then
+        return "/"
+    end
+    return p
+end
+
+local function cache_put(key, val)
+    if not Data._cache[key] then
+        table.insert(Data._cache_order, key)
+        if #Data._cache_order > Data._cache_max then
+            local oldest = table.remove(Data._cache_order, 1)
+            Data._cache[oldest] = nil
+        end
+    end
+    Data._cache[key] = val
+end
+
+function Data:clearCache()
+    self._cache = {}
+    self._cache_order = {}
+end
+
+function Data:getRootDir(settings)
+    local raw = (settings and settings.home_dir)
+        or (G_reader_settings and G_reader_settings:readSetting("home_dir"))
+        or Device.home_dir
+        or "."
+    return normalize_path(raw)
+end
+
+function Data:isUnderRoot(dir_path, root_dir)
+    local d = normalize_path(dir_path)
+    local r = normalize_path(root_dir)
+    if r == "/" then
+        return true
+    end
+    return d == r or d:sub(1, #r + 1) == (r .. "/")
+end
+
+function Data:getBookMetadata(filepath, last_open)
+    local norm = normalize_path(filepath)
+    local attr = lfs.attributes(norm)
+    local mtime = attr and attr.modification or 0
+    local cache_key = norm .. ":" .. tostring(mtime)
+
+    if self._cache[cache_key] then
+        local cached = self._cache[cache_key]
+        if last_open and (not cached.last_open or last_open > cached.last_open) then
+            cached.last_open = last_open
+        end
+        return cached
+    end
+
+    local title = strip_ext(basename(norm))
+    local authors = "Unknown Author"
+    local series = nil
+    local percent = 0
+    local pages = 0
+    local status = "unread"
+
+    local ok, ds = pcall(function() return DocSettings:open(norm) end)
+    if ok and ds then
+        local props = ds:readSetting("doc_props") or {}
+        if props.title and props.title ~= "" then
+            title = props.title
+        end
+        if props.authors and props.authors ~= "" then
+            authors = props.authors
+        end
+        if props.series and props.series ~= "" then
+            series = props.series
+        end
+
+        local pct = ds:readSetting("percent_finished")
+        if type(pct) == "number" then
+            percent = math.max(0, math.min(1, pct))
+        end
+
+        local doc_pages = ds:readSetting("doc_pages")
+        if type(doc_pages) == "number" and doc_pages > 0 then
+            pages = doc_pages
+        end
+
+        local summary = ds:readSetting("summary") or {}
+        if summary.status and summary.status ~= "" then
+            status = summary.status
+        elseif percent >= 0.99 then
+            status = "complete"
+        elseif percent > 0 then
+            status = "reading"
+        end
+    end
+
+    local current_page = (pages > 0) and math.max(1, math.floor(pages * percent + 0.5)) or 0
+    local entry = {
+        filepath = norm,
+        filename = basename(norm),
+        title = title,
+        authors = authors,
+        series = series,
+        percent = percent,
+        pages = pages,
+        current_page = current_page,
+        status = status,
+        last_open = last_open or mtime or 0,
+        mtime = mtime,
+    }
+    cache_put(cache_key, entry)
+    return entry
+end
+
+function Data:getRecentBooks(limit)
+    local results = {}
+    local max_n = limit or 12
+    local hist = (ReadHistory and ReadHistory.hist) or {}
+    for _, item in ipairs(hist) do
+        local path = item.file or item.filepath
+        if path and lfs.attributes(path, "mode") == "file" then
+            local meta = self:getBookMetadata(path, item.time)
+            table.insert(results, meta)
+            if #results >= max_n then
+                break
+            end
+        end
+    end
+    return results
+end
+
+local function matches_filter(book, filter_mode)
+    if not filter_mode or filter_mode == "all" then
+        return true
+    elseif filter_mode == "reading" then
+        return book.status == "reading" or (book.percent > 0 and book.percent < 0.99 and book.status ~= "complete")
+    elseif filter_mode == "unread" then
+        return book.percent == 0 and book.status ~= "reading" and book.status ~= "complete"
+    elseif filter_mode == "finished" then
+        return book.status == "complete" or book.percent >= 0.99
+    end
+    return true
+end
+
+local function sort_books(books, sort_mode)
+    if sort_mode == "title" then
+        table.sort(books, function(a, b)
+            return a.title:lower() < b.title:lower()
+        end)
+    elseif sort_mode == "author" then
+        table.sort(books, function(a, b)
+            if a.authors:lower() == b.authors:lower() then
+                return a.title:lower() < b.title:lower()
+            end
+            return a.authors:lower() < b.authors:lower()
+        end)
+    elseif sort_mode == "progress" then
+        table.sort(books, function(a, b)
+            if a.percent == b.percent then
+                return a.title:lower() < b.title:lower()
+            end
+            return a.percent > b.percent
+        end)
+    else
+        -- "recent"
+        table.sort(books, function(a, b)
+            if (a.last_open or 0) == (b.last_open or 0) then
+                return a.title:lower() < b.title:lower()
+            end
+            return (a.last_open or 0) > (b.last_open or 0)
+        end)
+    end
+end
+
+function Data:scanLibrary(dir_path, opts, settings)
+    opts = opts or {}
+    local root_dir = self:getRootDir(settings)
+    local target_dir = normalize_path(dir_path or root_dir)
+
+    -- Enforce Zen Root Lock so user stays cleanly inside their library
+    if settings and settings.zen_lock_root and not self:isUnderRoot(target_dir, root_dir) then
+        target_dir = root_dir
+    end
+
+    local folders = {}
+    local books = {}
+    local total_books = 0
+
+    local ok_iter, iter, dir_obj = pcall(lfs.dir, target_dir)
+    if ok_iter and iter then
+        for entry in iter, dir_obj do
+            if entry:sub(1, 1) ~= "." then
+                local full = (target_dir == "/" and "" or target_dir) .. "/" .. entry
+                local mode = lfs.attributes(full, "mode")
+                if mode == "directory" then
+                    if not entry:match("%.sdr$") then
+                        table.insert(folders, {
+                            is_folder = true,
+                            filepath = full,
+                            title = entry,
+                            authors = "Folder",
+                            percent = 0,
+                        })
+                    end
+                elseif mode == "file" then
+                    local supported = false
+                    pcall(function()
+                        supported = DocumentRegistry:hasProvider(full)
+                    end)
+                    if supported then
+                        total_books = total_books + 1
+                        local meta = self:getBookMetadata(full)
+                        if matches_filter(meta, opts.filter) then
+                            table.insert(books, meta)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    table.sort(folders, function(a, b) return a.title:lower() < b.title:lower() end)
+    sort_books(books, opts.sort or "recent")
+
+    local items = {}
+    for _, f in ipairs(folders) do
+        table.insert(items, f)
+    end
+    for _, b in ipairs(books) do
+        table.insert(items, b)
+    end
+
+    local at_root = normalize_path(target_dir) == root_dir
+    return {
+        dir = target_dir,
+        root_dir = root_dir,
+        parent_dir = parent_dir(target_dir),
+        at_root = at_root,
+        can_go_up = not (settings and settings.zen_lock_root and at_root) and target_dir ~= "/",
+        items = items,
+        total_books = total_books,
+        folder_count = #folders,
+        book_count = #books,
+    }
+end
+
+function Data:getReadingStats(daily_goal_mins)
+    local goal = daily_goal_mins or 30
+    local today_mins = 0
+    local streak_days = 0
+    local finished_count = 0
+    local week_mins = { 0, 0, 0, 0, 0, 0, 0 }
+
+    -- Count finished books from history/cache
+    local recent = self:getRecentBooks(50)
+    for _, b in ipairs(recent) do
+        if b.status == "complete" or b.percent >= 0.99 then
+            finished_count = finished_count + 1
+        end
+    end
+
+    -- Read-only query against KOReader statistics.sqlite3 if available
+    local ok_sq, SQ3 = pcall(require, "lua-ljsqlite3/init")
+    if ok_sq and SQ3 then
+        local db_path = DataStorage:getSettingsDir() .. "/statistics.sqlite3"
+        if lfs.attributes(db_path, "mode") == "file" then
+            local ok_open, conn = pcall(SQ3.open, db_path, "ro")
+            if ok_open and conn then
+                local now = os.time()
+                local t = os.date("*t", now)
+                local today_start = os.time({ year = t.year, month = t.month, day = t.day, hour = 0, min = 0, sec = 0 })
+
+                for i = 0, 6 do
+                    local day_start = today_start - ((6 - i) * 86400)
+                    local day_end = day_start + 86400
+                    local ok_q, rows = pcall(function()
+                        return conn:exec(string.format(
+                            "SELECT COALESCE(SUM(duration), 0) FROM page_stat_data WHERE start_time >= %d AND start_time < %d;",
+                            day_start, day_end
+                        ))
+                    end)
+                    if ok_q and rows and rows[1] and rows[1][1] then
+                        local secs = tonumber(rows[1][1]) or 0
+                        week_mins[i + 1] = math.floor(secs / 60 + 0.5)
+                    end
+                end
+                today_mins = week_mins[7]
+
+                -- Compute streak counting backwards from today (or yesterday if not read today yet)
+                local idx = (week_mins[7] > 0) and 7 or 6
+                while idx >= 1 and week_mins[idx] > 0 do
+                    streak_days = streak_days + 1
+                    idx = idx - 1
+                end
+                pcall(function() conn:close() end)
+            end
+        end
+    end
+
+    if today_mins == 0 and #recent > 0 then
+        -- Graceful fallback indicator when SQLite stats plugin is disabled
+        streak_days = math.max(streak_days, 1)
+    end
+
+    return {
+        today_mins = today_mins,
+        goal_mins = goal,
+        goal_pct = math.max(0, math.min(1, today_mins / math.max(1, goal))),
+        streak_days = streak_days,
+        finished_count = finished_count,
+        week_mins = week_mins,
+    }
+end
+
+function Data:getQuote(index)
+    local idx = ((index or 1) - 1) % #QUOTES + 1
+    return QUOTES[idx], idx, #QUOTES
+end
+
+function Data:nextQuoteIndex(current_index)
+    return ((current_index or 1) % #QUOTES) + 1
+end
+
+return Data
