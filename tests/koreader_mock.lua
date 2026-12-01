@@ -978,7 +978,7 @@ function M.run(plugin_root)
     ls_plugin.shell:openSettingsSubview("device")
     ls_plugin.shell:paintTo(ls_bb, 0, 0)
     local dprops_ls = Hardware:getDeviceProperties(ls_plugin.settings)
-    assert(dprops_ls[1].value == "AeraOS v1.2.4", "OS Shell property must reflect v1.2.4")
+    assert(dprops_ls[1].value == "AeraOS v1.2.5", "OS Shell property must reflect v1.2.5")
 
     -- 10d. QuickControls 2-pane landscape layout
     local ls_qc = ls_plugin:showQuickControls()
@@ -1010,6 +1010,70 @@ function M.run(plugin_root)
     Actions:execute("rotation", { plugin = ls_plugin, shell = ls_plugin.shell })
     assert(Hardware:isLandscape() == false, "Landscape test must restore portrait cleanly")
     ls_plugin:closeHome()
+
+    -- 11. Test Full-Screen Refresh on every menu open, close, and change
+    local function assert_last_dirty_full(label)
+        local last = dirty_calls[#dirty_calls]
+        assert(last ~= nil and last.mode == "full" and last.widget == "all",
+            label .. " must trigger full screen refresh ('all', 'full'), got " .. tostring(last and last.mode))
+    end
+
+    dirty_calls = {}
+    local rf_plugin = PaperOS:new{ ui = { menu = { registerToMainMenu = function() end } } }
+    rf_plugin:showHome("home")
+    assert_last_dirty_full("Opening AeraOS Home")
+
+    dirty_calls = {}
+    rf_plugin.shell:switchTab("library", { from_nav = true })
+    assert_last_dirty_full("Switching to Library tab")
+
+    dirty_calls = {}
+    rf_plugin.shell:switchTab("settings", { from_nav = true })
+    assert_last_dirty_full("Opening Settings menu")
+
+    dirty_calls = {}
+    rf_plugin.shell:openSettingsSubview("appearance")
+    assert_last_dirty_full("Opening Settings subview")
+
+    dirty_calls = {}
+    rf_plugin.shell:goBack()
+    assert_last_dirty_full("Stepping back between menus")
+
+    dirty_calls = {}
+    rf_plugin.shell:exitSettings()
+    assert_last_dirty_full("Exiting Settings menu")
+
+    dirty_calls = {}
+    local rf_qc = rf_plugin:showQuickControls()
+    assert_last_dirty_full("Opening Quick Controls menu")
+    dirty_calls = {}
+    rf_qc:closeDrawer()
+    assert_last_dirty_full("Closing Quick Controls menu")
+
+    dirty_calls = {}
+    local rf_bm = rf_plugin:showBookMenu({ title = "Test Book", author = "Author", path = "/books/book1.epub", pct = 20 })
+    assert_last_dirty_full("Opening Book Menu")
+    dirty_calls = {}
+    rf_bm:closeMenu()
+    assert_last_dirty_full("Closing Book Menu")
+
+    dirty_calls = {}
+    local rf_kb = rf_plugin:showKeyboardSearch("", function() end)
+    assert_last_dirty_full("Opening Keyboard Modal")
+    dirty_calls = {}
+    rf_kb:closeModal()
+    assert_last_dirty_full("Closing Keyboard Modal")
+
+    dirty_calls = {}
+    local rf_ro = rf_plugin:showReaderOverlay()
+    assert_last_dirty_full("Opening Reader Overlay HUD")
+    dirty_calls = {}
+    rf_ro:closeOverlay()
+    assert_last_dirty_full("Closing Reader Overlay HUD")
+
+    dirty_calls = {}
+    rf_plugin:closeHome()
+    assert_last_dirty_full("Closing AeraOS Home shell")
 
     print("ALL LUA INTEGRATION TESTS PASSED")
 end

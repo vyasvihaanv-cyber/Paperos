@@ -354,7 +354,7 @@ function PaperOSShell:rebuild(skip_refresh)
                     from_nav = true,
                     on_qc_close = function()
                         self:rebuild(true)
-                        Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
+                        Refresh:full("all")
                     end,
                 })
                 if self.active_tab ~= "settings"
@@ -396,7 +396,7 @@ function PaperOSShell:rebuild(skip_refresh)
     end
 
     if not skip_refresh then
-        Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
+        Refresh:full("all")
     end
 end
 
@@ -545,7 +545,7 @@ function PaperOSShell:onShellSwipe(_, ges)
         if self.plugin then
             self.plugin:showQuickControls(function()
                 self:rebuild(true)
-                Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
+                Refresh:full("all")
             end)
         end
         return true
@@ -592,11 +592,11 @@ function PaperOSShell:onSetRotationMode()
 end
 
 function PaperOSShell:onShow()
-    Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
+    Refresh:full("all")
 end
 
 function PaperOSShell:onCloseWidget()
-    Refresh:ui(nil, self.dimen, self.plugin and self.plugin.settings)
+    Refresh:full("all")
 end
 
 function PaperOSShell:close()

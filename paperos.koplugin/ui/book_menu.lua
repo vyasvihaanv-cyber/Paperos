@@ -249,8 +249,7 @@ function BookMenu:closeMenu()
 end
 
 function BookMenu:onShow()
-    Refresh:ui(self, function() return self.card_frame and self.card_frame.dimen or self.dimen end,
-        self.plugin and self.plugin.settings)
+    Refresh:full("all")
 end
 
 function BookMenu:onScreenResize()
@@ -260,8 +259,7 @@ function BookMenu:onScreenResize()
 end
 
 function BookMenu:onCloseWidget()
-    Refresh:ui(nil, function() return self.card_frame and self.card_frame.dimen or self.dimen end,
-        self.plugin and self.plugin.settings)
+    Refresh:full("all")
 end
 
 return BookMenu

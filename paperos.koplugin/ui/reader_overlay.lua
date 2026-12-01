@@ -219,7 +219,7 @@ function ReaderOverlay:buildUI()
                 self.hud_tab = t.id
                 self.list_page = 1
                 self:buildUI()
-                Refresh:ui(self, self.bottom_bar.dimen, self.plugin and self.plugin.settings)
+                Refresh:full("all")
             end,
         })
         if idx < #tab_defs then
@@ -294,7 +294,7 @@ function ReaderOverlay:buildUI()
                             if self.list_page > 1 then
                                 self.list_page = self.list_page - 1
                                 self:buildUI()
-                                Refresh:ui(self, self.bottom_bar.dimen, self.plugin and self.plugin.settings)
+                                Refresh:full("all")
                             end
                         end,
                     },
@@ -315,7 +315,7 @@ function ReaderOverlay:buildUI()
                             if self.list_page < total_pages then
                                 self.list_page = self.list_page + 1
                                 self:buildUI()
-                                Refresh:ui(self, self.bottom_bar.dimen, self.plugin and self.plugin.settings)
+                                Refresh:full("all")
                             end
                         end,
                     },
@@ -456,7 +456,7 @@ function ReaderOverlay:buildUI()
                         Data:setBookStatus(info.filepath, "complete", 1.0)
                         self.hud_tab = "endbook"
                         self:buildUI()
-                        Refresh:ui(self, self.bottom_bar.dimen, self.plugin and self.plugin.settings)
+                        Refresh:full("all")
                     end
                 end,
             },
@@ -642,7 +642,7 @@ function ReaderOverlay:closeOverlay()
 end
 
 function ReaderOverlay:onShow()
-    Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
+    Refresh:full("all")
 end
 
 function ReaderOverlay:onScreenResize()
@@ -652,7 +652,7 @@ function ReaderOverlay:onScreenResize()
 end
 
 function ReaderOverlay:onCloseWidget()
-    Refresh:ui(nil, self.dimen, self.plugin and self.plugin.settings)
+    Refresh:full("all")
 end
 
 return ReaderOverlay

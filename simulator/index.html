@@ -563,7 +563,7 @@
         state.pluginDetailStack = prev.pluginDetailStack ? [...prev.pluginDetailStack] : [];
         state.library.currentFolder = prev.folder || "root";
         state.library.page = prev.libPage || 1;
-        render("ui", `AeraOSShell:goBack() -> ${state.activeTab}`);
+        render("full", `AeraOSShell:goBack() -> ${state.activeTab}`);
         return true;
       }
 
@@ -575,7 +575,7 @@
         state.pluginDetailStack = [];
         state.subviewPage = 1;
         state.navHistory = [];
-        render("ui", `AeraOSShell:exitSettings() -> ${target}`);
+        render("full", `AeraOSShell:exitSettings() -> ${target}`);
       }
 
       function applyLightingSchedule(mode) {
@@ -1339,7 +1339,7 @@
         const w = state.landscape ? dev.h : dev.w;
         const h = state.landscape ? dev.w : dev.h;
         const props = [
-          { label: "OS Shell", value: "AeraOS v1.2.4" },
+          { label: "OS Shell", value: "AeraOS v1.2.5" },
           { label: "Device Model", value: dev.model },
           { label: "Platform", value: dev.platform },
           { label: "Memory (Lua)", value: "1.4 MB active (200MB budget)" },
@@ -2201,7 +2201,7 @@
           state.activeTab = nextTab;
           state.settingsSubview = null;
           state.subviewPage = 1;
-          render("ui", `AeraOSShell:switchTab("${state.activeTab}")`);
+          render("full", `AeraOSShell:switchTab("${state.activeTab}")`);
           return true;
         }
         return false;
@@ -2218,7 +2218,7 @@
             const next = Math.max(1, Math.min(totalPages, state.library.page + delta));
             if (next !== state.library.page) {
               state.library.page = next;
-              render("ui", delta > 0 ? "LibraryView:onNextPage()" : "LibraryView:onPrevPage()");
+              render("full", delta > 0 ? "LibraryView:onNextPage()" : "LibraryView:onPrevPage()");
               return true;
             }
           }
@@ -2231,7 +2231,7 @@
           book.status = "finished";
           state.readerOverlayOpen = true;
           state.readerHudTab = "endbook";
-          render("ui", "ReaderOverlay:showEndBook()");
+          render("full", "ReaderOverlay:showEndBook()");
           return true;
         }
         book.currentPage = nextPage;
@@ -2256,7 +2256,7 @@
         state.readerOverlayOpen = false;
         state.readerHudTab = "browse";
         state.contextBookId = null;
-        render("ui", `AeraOS:openBook("${book.title}")`);
+        render("full", `AeraOS:openBook("${book.title}")`);
       }
 
       function executeAction(id, fromQuickControls, fromNav) {
@@ -2277,7 +2277,7 @@
             state.activeTab = id;
             state.settingsSubview = null;
             state.subviewPage = 1;
-            render("ui", `AeraOSShell:switchTab("${id}")`);
+            render("full", `AeraOSShell:switchTab("${id}")`);
           }
           return;
         }
@@ -2296,12 +2296,12 @@
           state.settingsSubview = map[id];
           state.pluginDetailStack = [];
           state.subviewPage = 1;
-          render("ui", `SettingsView:open("${state.settingsSubview}")`);
+          render("full", `SettingsView:open("${state.settingsSubview}")`);
           return;
         }
         if (id === "controls") {
           state.quickControlsOpen = true;
-          render("ui", "QuickControls:onShow()");
+          render("full", "QuickControls:onShow()");
           return;
         }
         if (id === "resume") {
@@ -2426,7 +2426,7 @@
             state.settingsSubview = "plugin_detail";
             state.pluginDetailStack = [def.id];
             state.subviewPage = 1;
-            render("ui", `PaperOSShell:openPluginDetail("${def.id}")`);
+            render("full", `PaperOSShell:openPluginDetail("${def.id}")`);
             return;
           }
           state.modalAction = {
@@ -2434,7 +2434,7 @@
             title: def.title || def.qcLabel || def.label,
             desc: def.modalDesc || `Executed via Dispatcher / UIManager:sendEvent(Event:new("${def.event || def.id}")) inside KOReader.`
           };
-          render("ui", `Actions:execute("${id}")`);
+          render("full", `Actions:execute("${id}")`);
           return;
         }
         if (fromQuickControls) render("fast", `Actions:execute("${id}")`);
@@ -2448,7 +2448,7 @@
         if (holdEl && !state.settings.lockdownMode) {
           e.preventDefault();
           state.contextBookId = Number(holdEl.dataset.bookHold);
-          render("ui", "BookMenu:onShow()");
+          render("full", "BookMenu:onShow()");
         }
       });
 
@@ -2463,27 +2463,27 @@
         if (target.dataset.action === "close-controls-backdrop") {
           if (e.target === target) {
             state.quickControlsOpen = false;
-            render("ui", "QuickControls:closeDrawer()");
+            render("full", "QuickControls:closeDrawer()");
           }
           return;
         }
         if (target.dataset.action === "close-book-menu") {
           if (e.target === target || !target.closest("[data-stop-click]")) {
             state.contextBookId = null;
-            render("ui", "BookMenu:close()");
+            render("full", "BookMenu:close()");
           }
           return;
         }
         if (target.dataset.action === "close-search-backdrop") {
           if (e.target === target) {
             state.searchModalOpen = false;
-            render("ui", "KeyboardModal:closeModal()");
+            render("full", "KeyboardModal:closeModal()");
           }
           return;
         }
         if (target.dataset.action === "close-modal") {
           state.modalAction = null;
-          render("ui", "UIManager:closeModal()");
+          render("full", "UIManager:closeModal()");
           return;
         }
 
@@ -2501,12 +2501,12 @@
           const actName = target.dataset.corner === "top-left" ? state.settings.gestureTopLeft : state.settings.gestureTopRight;
           if (actName === "quick_controls") {
             state.quickControlsOpen = true;
-            render("ui", "ReaderGesture:QuickControls()");
+            render("full", "ReaderGesture:QuickControls()");
           } else if (actName === "night") {
             executeAction("night", false);
           } else if (actName === "frontlight") {
             executeAction("frontlight", false);
-          } else if (actName === "bookmark") {
+          } else if (actName === "bookmark" && state.readingBookId !== null) {
             const book = state.books.find(b => b.id === state.readingBookId);
             if (book) {
               book.bookmarks = book.bookmarks || [];
@@ -2520,7 +2520,7 @@
         if (target.dataset.pluginFilter) {
           state.pluginsFilter = target.dataset.pluginFilter;
           state.pluginsPage = 1;
-          render("ui", `Plugins:filter("${state.pluginsFilter}")`);
+          render("full", `Plugins:filter("${state.pluginsFilter}")`);
           return;
         }
 
@@ -2545,14 +2545,14 @@
             pushHistory();
             state.pluginDetailStack = [...state.pluginDetailStack, it.id];
             state.subviewPage = 1;
-            render("ui", `PaperOSShell:openPluginDetail("${it.title}")`);
+            render("full", `PaperOSShell:openPluginDetail("${it.title}")`);
           } else {
             state.modalAction = {
               kind: `${node.title} · .koplugin`,
               title: it.title,
               desc: `Executed plugin action "${it.title}" cleanly inside AeraOS.`
             };
-            render("ui", `PluginAction:run("${it.title}")`);
+            render("full", `PluginAction:run("${it.title}")`);
           }
           return;
         }
@@ -2560,7 +2560,7 @@
         if (target.dataset.opdsCat) {
           state.opdsCatalogId = target.dataset.opdsCat;
           state.opdsPage = 1;
-          render("ui", `OPDS:select("${state.opdsCatalogId}")`);
+          render("full", `OPDS:select("${state.opdsCatalogId}")`);
           return;
         }
 
@@ -2632,7 +2632,7 @@
 
         if (target.dataset.hudTab) {
           state.readerHudTab = target.dataset.hudTab;
-          render("ui", `ReaderOverlay:tab("${state.readerHudTab}")`);
+          render("full", `ReaderOverlay:tab("${state.readerHudTab}")`);
           return;
         }
 
@@ -2641,7 +2641,7 @@
           if (book) {
             book.currentPage = Math.max(1, Math.min(book.pages, Number(target.dataset.gotoPage)));
             state.readerOverlayOpen = false;
-            render("ui", `ReaderOverlay:GotoPage(${book.currentPage})`);
+            render("full", `ReaderOverlay:GotoPage(${book.currentPage})`);
           }
           return;
         }
@@ -2684,7 +2684,7 @@
           pushHistory();
           state.library.currentFolder = target.dataset.openFolder;
           state.library.page = 1;
-          render("ui", "LibraryView:enterFolder()");
+          render("full", "LibraryView:enterFolder()");
           return;
         }
 
@@ -2692,7 +2692,7 @@
           state.library.searchQuery = "";
           state.library.filter = target.dataset.filter;
           state.library.page = 1;
-          render("ui", `LibraryView:filter("${state.library.filter}")`);
+          render("full", `LibraryView:filter("${state.library.filter}")`);
           return;
         }
 
@@ -2838,48 +2838,48 @@
           else exitSettings();
         } else if (act === "close-controls") {
           state.quickControlsOpen = false;
-          render("ui", "QuickControls:closeDrawer()");
+          render("full", "QuickControls:closeDrawer()");
         } else if (act === "open-search") {
           state.searchDraft = state.library.searchQuery || "";
           state.searchModalOpen = true;
-          render("ui", "KeyboardModal:onShow()");
+          render("full", "KeyboardModal:onShow()");
         } else if (act === "close-search") {
           state.searchModalOpen = false;
-          render("ui", "KeyboardModal:closeModal()");
+          render("full", "KeyboardModal:closeModal()");
         } else if (act === "submit-search") {
           state.library.searchQuery = state.searchDraft.trim();
           state.library.page = 1;
           state.searchModalOpen = false;
-          render("ui", `LibraryView:search("${state.library.searchQuery}")`);
+          render("full", `LibraryView:search("${state.library.searchQuery}")`);
         } else if (act === "clear-search") {
           state.library.searchQuery = "";
           state.library.page = 1;
-          render("ui", "LibraryView:clearSearch()");
+          render("full", "LibraryView:clearSearch()");
         } else if (act === "open-opds") {
           pushHistory();
           state.activeTab = "settings";
           state.settingsSubview = "opds";
           state.opdsPage = 1;
-          render("ui", "SettingsView:open('opds')");
+          render("full", "SettingsView:open('opds')");
         } else if (act === "opds-prev") {
           state.opdsPage = Math.max(1, state.opdsPage - 1);
-          render("ui", "OPDS:prevPage()");
+          render("full", "OPDS:prevPage()");
         } else if (act === "opds-next") {
           state.opdsPage += 1;
-          render("ui", "OPDS:nextPage()");
+          render("full", "OPDS:nextPage()");
         } else if (act === "hub-prev") {
           state.settingsHubPage = Math.max(1, state.settingsHubPage - 1);
-          render("ui", "SettingsHub:prevPage()");
+          render("full", "SettingsHub:prevPage()");
         } else if (act === "hub-next") {
           state.settingsHubPage += 1;
-          render("ui", "SettingsHub:nextPage()");
+          render("full", "SettingsHub:nextPage()");
         } else if (act === "verify-sleep") {
           state.modalAction = {
             kind: "Sleep Screen Verification",
             title: state.settings.sleepWallpaper === "disable" ? "Screensaver Disabled" : `Screensaver Active (${SLEEP_WALLPAPER_LABELS[state.settings.sleepWallpaper]})`,
             desc: "PaperOSShell passes Suspend directly through to KOReader's native Screensaver module so covers, custom images, and messages display without flicker or blocking."
           };
-          render("ui", "Hardware:verifyScreensaver()");
+          render("full", "Hardware:verifyScreensaver()");
         } else if (act === "export-backup") {
           const payload = { settings: state.settings, books: state.books, time: new Date().toTimeString().slice(0, 5) };
           localStorage.setItem("aeraos_backup_v2", JSON.stringify(payload));
@@ -2889,7 +2889,7 @@
             title: "Exported AeraOS Backup",
             desc: `Saved nav bar, quick controls, favorites, TBR, gestures, and stats at ${payload.time}.`
           };
-          render("ui", "Data:exportBackup()");
+          render("full", "Data:exportBackup()");
         } else if (act === "import-backup") {
           const raw = localStorage.getItem("aeraos_backup_v2");
           if (raw) {
@@ -2897,7 +2897,7 @@
               const parsed = JSON.parse(raw);
               if (parsed.settings) Object.assign(state.settings, parsed.settings);
               state.lastBackupTime = parsed.time || state.lastBackupTime;
-              render("ui", "Data:importBackup()");
+              render("full", "Data:importBackup()");
             } catch (_) {}
           }
         } else if (act === "speak-page") {
@@ -2907,7 +2907,7 @@
             title: "Speaking Current Page",
             desc: `Broadcasting TTS audio for "${book ? book.title : "Book"}" (p. ${book ? book.currentPage : 1}) over ${state.hardware.bluetooth ? "connected Bluetooth Audio" : "device audio"}.`
           };
-          render("ui", "Hardware:speakText()");
+          render("full", "Hardware:speakText()");
         } else if (act === "customize-qc") {
           state.quickControlsOpen = false;
           state.readingBookId = null;
@@ -2916,27 +2916,27 @@
           state.activeTab = "settings";
           state.settingsSubview = "qc";
           state.subviewPage = 1;
-          render("ui", "SettingsView:open('qc')");
+          render("full", "SettingsView:open('qc')");
         } else if (act && act.startsWith("open-subview:")) {
           pushHistory();
           state.settingsSubview = act.split(":")[1];
           state.subviewPage = 1;
-          render("ui", `SettingsView:open("${state.settingsSubview}")`);
+          render("full", `SettingsView:open("${state.settingsSubview}")`);
         } else if (act === "subview-prev") {
           state.subviewPage = Math.max(1, state.subviewPage - 1);
-          render("ui", "SettingsView:prevPage()");
+          render("full", "SettingsView:prevPage()");
         } else if (act === "subview-next") {
           state.subviewPage += 1;
-          render("ui", "SettingsView:nextPage()");
+          render("full", "SettingsView:nextPage()");
         } else if (act === "rescan-plugins") {
           state.pluginsPage = 1;
-          render("fast", "Actions:discoverInstalledPlugins(true)");
+          render("full", "Actions:discoverInstalledPlugins(true)");
         } else if (act === "plugins-prev") {
           state.pluginsPage = Math.max(1, state.pluginsPage - 1);
-          render("ui", "Plugins:prevPage()");
+          render("full", "Plugins:prevPage()");
         } else if (act === "plugins-next") {
           state.pluginsPage += 1;
-          render("ui", "Plugins:nextPage()");
+          render("full", "Plugins:nextPage()");
         } else if (act === "reset-nav") {
           state.settings.navItems = [...DEFAULT_NAV_ITEMS];
           render("fast", "AeraOS:resetNavItems()");
@@ -2949,7 +2949,7 @@
         } else if (act === "cycle-strip-source") {
           const order = ["recent", "favorites", "tbr", "reading", "finished"];
           state.settings.stripSource = order[(order.indexOf(state.settings.stripSource) + 1) % order.length];
-          render("ui", `HomeView:stripSource("${state.settings.stripSource}")`);
+          render("full", `HomeView:stripSource("${state.settings.stripSource}")`);
         } else if (act === "next-quote") {
           state.quoteIndex = (state.quoteIndex + 1) % QUOTES.length;
           render("fast", "HomeView:nextQuote()");
@@ -2957,16 +2957,16 @@
           const order = ["recent", "title", "author", "progress"];
           state.library.sort = order[(order.indexOf(state.library.sort) + 1) % order.length];
           state.library.page = 1;
-          render("ui", `LibraryView:sort("${state.library.sort}")`);
+          render("full", `LibraryView:sort("${state.library.sort}")`);
         } else if (act === "toggle-view") {
           state.library.viewMode = state.library.viewMode === "grid" ? "list" : "grid";
           state.library.page = 1;
-          render("ui", `LibraryView:viewMode("${state.library.viewMode}")`);
+          render("full", `LibraryView:viewMode("${state.library.viewMode}")`);
         } else if (act === "folder-up") {
           pushHistory();
           state.library.currentFolder = "root";
           state.library.page = 1;
-          render("ui", "LibraryView:folderUp()");
+          render("full", "LibraryView:folderUp()");
         } else if (act === "lib-prev") {
           turnReaderPage(-1);
         } else if (act === "lib-next") {
@@ -2981,16 +2981,16 @@
           if (state.settings.minimalReader && !state.settings.lockdownMode) {
             state.readerOverlayOpen = !state.readerOverlayOpen;
             state.readerHudTab = "browse";
-            render("ui", "ReaderOverlay:onShow()");
+            render("full", state.readerOverlayOpen ? "ReaderOverlay:onShow()" : "ReaderOverlay:closeOverlay()");
           }
         } else if (act === "close-reader-hud") {
           if (e.target === target) {
             state.readerOverlayOpen = false;
-            render("ui", "ReaderOverlay:closeOverlay()");
+            render("full", "ReaderOverlay:closeOverlay()");
           }
         } else if (act === "close-reader-hud-btn") {
           state.readerOverlayOpen = false;
-          render("ui", "ReaderOverlay:closeOverlay()");
+          render("full", "ReaderOverlay:closeOverlay()");
         } else if (act === "exit-reader") {
           state.readingBookId = null;
           state.readerOverlayOpen = false;
@@ -3007,14 +3007,14 @@
           } else {
             state.activeTab = "home";
           }
-          render("ui", "AeraOS:returnFromReader()");
+          render("full", "AeraOS:returnFromReader()");
         } else if (act === "mark-book-done") {
           const book = state.books.find(b => b.id === state.readingBookId);
           if (book) {
             book.status = "finished";
             book.currentPage = book.pages;
             state.readerHudTab = "endbook";
-            render("ui", "EndBook:show()");
+            render("full", "EndBook:show()");
           }
         } else if (act === "toggle-bookmark") {
           const book = state.books.find(b => b.id === state.readingBookId);
@@ -3059,7 +3059,7 @@
           holdTimer = setTimeout(() => {
             suppressNextClick = true;
             state.contextBookId = bookId;
-            render("ui", "BookMenu:onHold()");
+            render("full", "BookMenu:onHold()");
           }, 480);
         }
       });
@@ -3085,7 +3085,7 @@
           if (dy < -36 && Math.abs(dy) > Math.abs(dx)) {
             suppressNextClick = true;
             state.quickControlsOpen = false;
-            render("ui", "QuickControls:onSwipeUp()");
+            render("full", "QuickControls:onSwipeUp()");
           }
           return;
         }
@@ -3093,7 +3093,7 @@
         if (topEdge && dy > 36 && Math.abs(dy) > Math.abs(dx)) {
           suppressNextClick = true;
           state.quickControlsOpen = true;
-          render("ui", "QuickControls:onSwipeDown()");
+          render("full", "QuickControls:onSwipeDown()");
           return;
         }
 
@@ -3103,7 +3103,7 @@
               suppressNextClick = true;
               state.readerOverlayOpen = true;
               state.readerHudTab = "browse";
-              render("ui", "ReaderOverlay:onSwipeUp()");
+              render("full", "ReaderOverlay:onSwipeUp()");
             }
             return;
           } else if (state.readingBookId === null) {
@@ -3111,7 +3111,7 @@
             if (actSwipe === "controls") {
               suppressNextClick = true;
               state.quickControlsOpen = true;
-              render("ui", "Gesture:BottomSwipeControls()");
+              render("full", "Gesture:BottomSwipeControls()");
               return;
             } else if (actSwipe === "library") {
               suppressNextClick = true;
@@ -3136,17 +3136,17 @@
         const btn = e.target.closest("[data-device]");
         if (!btn) return;
         state.device = btn.dataset.device;
-        render("ui", `Device:select("${state.device}")`);
+        render("full", `Device:select("${state.device}")`);
       });
 
       warmthHwBtn.addEventListener("click", () => {
         state.hardware.supportsWarmth = !state.hardware.supportsWarmth;
-        render("ui", `Device:hasNaturalLight(${state.hardware.supportsWarmth})`);
+        render("full", `Device:hasNaturalLight(${state.hardware.supportsWarmth})`);
       });
 
       document.getElementById("rotate-btn").addEventListener("click", () => {
         state.landscape = !state.landscape;
-        render("ui", "Hardware:toggleRotation()");
+        render("full", "Hardware:toggleRotation()");
       });
 
       document.getElementById("force-deghost-btn").addEventListener("click", () => {
@@ -3167,7 +3167,7 @@
       document.getElementById("hw-prev-btn").addEventListener("click", () => handleHwPageBtn(-1));
       document.getElementById("hw-next-btn").addEventListener("click", () => handleHwPageBtn(1));
 
-      render("ui", "AeraOSShell:init()");
+      render("full", "AeraOSShell:init()");
     })();
   </script>
 </body>

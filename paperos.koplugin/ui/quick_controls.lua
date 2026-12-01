@@ -355,10 +355,8 @@ function QuickControls:refreshDrawer(mode)
     self:buildUI()
     if mode == "fast" then
         Refresh:fast(self, self.drawer_frame.dimen)
-    elseif mode == "full" then
-        Refresh:full("all")
     else
-        Refresh:ui(self, self.drawer_frame.dimen, self.plugin and self.plugin.settings)
+        Refresh:full("all")
     end
 end
 
@@ -388,8 +386,7 @@ function QuickControls:closeDrawer()
 end
 
 function QuickControls:onShow()
-    Refresh:ui(self, function() return self.drawer_frame and self.drawer_frame.dimen or self.dimen end,
-        self.plugin and self.plugin.settings)
+    Refresh:full("all")
 end
 
 function QuickControls:onScreenResize()
@@ -398,8 +395,7 @@ function QuickControls:onScreenResize()
 end
 
 function QuickControls:onCloseWidget()
-    Refresh:ui(nil, function() return self.drawer_frame and self.drawer_frame.dimen or self.dimen end,
-        self.plugin and self.plugin.settings)
+    Refresh:full("all")
 end
 
 return QuickControls

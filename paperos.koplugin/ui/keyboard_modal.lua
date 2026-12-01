@@ -274,8 +274,11 @@ function KeyboardModal:onScreenResize()
 end
 
 function KeyboardModal:onShow()
-    Refresh:ui(self, function() return self.panel and self.panel.dimen or self.dimen end,
-        self.plugin and self.plugin.settings)
+    Refresh:full("all")
+end
+
+function KeyboardModal:onCloseWidget()
+    Refresh:full("all")
 end
 
 return KeyboardModal

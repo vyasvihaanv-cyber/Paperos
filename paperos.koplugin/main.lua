@@ -423,7 +423,7 @@ function PaperOS:closeHome()
         self.shell = nil
         Data:clearCache()
         collectgarbage("collect")
-        Refresh:ui("all", nil, self.settings)
+        Refresh:full("all")
     end
 end
 

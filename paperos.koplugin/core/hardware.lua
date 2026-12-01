@@ -579,7 +579,7 @@ function Hardware:getDeviceProperties(settings)
     local lua_mb = collectgarbage("count") / 1024
 
     return {
-        { label = "OS Shell", value = "AeraOS v1.2.4" },
+        { label = "OS Shell", value = "AeraOS v1.2.5" },
         { label = "Device Model", value = tostring(model) },
         { label = "Platform", value = platform },
         { label = "Memory (Lua)", value = string.format("%.1f MB active", lua_mb) },
