@@ -239,6 +239,71 @@ function Data:getBookMetadata(filepath, last_open)
     return entry
 end
 
+local function list_contains(list, norm_path)
+    if type(list) ~= "table" then return false end
+    for _, v in ipairs(list) do
+        if normalize_path(v) == norm_path then
+            return true
+        end
+    end
+    return false
+end
+
+local function list_toggle(list, norm_path)
+    for i, v in ipairs(list) do
+        if normalize_path(v) == norm_path then
+            table.remove(list, i)
+            return false
+        end
+    end
+    table.insert(list, norm_path)
+    return true
+end
+
+function Data:isFavorite(filepath, settings)
+    if not filepath then return false end
+    local norm = normalize_path(filepath)
+    return settings and list_contains(settings.favorites, norm) or false
+end
+
+function Data:toggleFavorite(filepath, settings)
+    if not filepath or not settings then return false end
+    settings.favorites = settings.favorites or {}
+    return list_toggle(settings.favorites, normalize_path(filepath))
+end
+
+function Data:isTBR(filepath, settings)
+    if not filepath then return false end
+    local norm = normalize_path(filepath)
+    return settings and list_contains(settings.tbr_books, norm) or false
+end
+
+function Data:toggleTBR(filepath, settings)
+    if not filepath or not settings then return false end
+    settings.tbr_books = settings.tbr_books or {}
+    return list_toggle(settings.tbr_books, normalize_path(filepath))
+end
+
+function Data:setBookStatus(filepath, status, percent)
+    if not filepath then return false end
+    local norm = normalize_path(filepath)
+    local ok, ds = pcall(function() return DocSettings:open(norm) end)
+    if ok and ds and ds.saveSetting then
+        local summary = ds:readSetting("summary") or {}
+        summary.status = status
+        ds:saveSetting("summary", summary)
+        if type(percent) == "number" then
+            ds:saveSetting("percent_finished", math.max(0, math.min(1, percent)))
+        end
+        if ds.flush then
+            pcall(function() ds:flush() end)
+        end
+    end
+    self._cache = {}
+    self._cache_order = {}
+    return true
+end
+
 function Data:getRecentBooks(limit)
     local results = {}
     local max_n = limit or 12
@@ -256,7 +321,7 @@ function Data:getRecentBooks(limit)
     return results
 end
 
-local function matches_filter(book, filter_mode)
+local function matches_filter(book, filter_mode, settings)
     if not filter_mode or filter_mode == "all" then
         return true
     elseif filter_mode == "reading" then
@@ -265,8 +330,31 @@ local function matches_filter(book, filter_mode)
         return book.percent == 0 and book.status ~= "reading" and book.status ~= "complete"
     elseif filter_mode == "finished" then
         return book.status == "complete" or book.percent >= 0.99
+    elseif filter_mode == "favorites" then
+        return Data:isFavorite(book.filepath, settings)
+    elseif filter_mode == "tbr" then
+        return Data:isTBR(book.filepath, settings)
     end
     return true
+end
+
+function Data:getBooksBySource(source, limit, settings)
+    local max_n = limit or 6
+    if not source or source == "recent" then
+        return self:getRecentBooks(max_n)
+    end
+    local root_dir = self:getRootDir(settings)
+    local scan = self:scanLibrary(root_dir, { filter = source, sort = "recent" }, settings)
+    local out = {}
+    for _, item in ipairs(scan.items or {}) do
+        if not item.is_folder then
+            table.insert(out, item)
+            if #out >= max_n then
+                break
+            end
+        end
+    end
+    return out
 end
 
 local function sort_books(books, sort_mode)
@@ -337,7 +425,7 @@ function Data:scanLibrary(dir_path, opts, settings)
                     if supported then
                         total_books = total_books + 1
                         local meta = self:getBookMetadata(full)
-                        if matches_filter(meta, opts.filter) then
+                        if matches_filter(meta, opts.filter, settings) then
                             table.insert(books, meta)
                         end
                     end

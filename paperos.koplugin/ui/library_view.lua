@@ -21,6 +21,8 @@ local FILTERS = {
     { id = "reading", label = "Reading" },
     { id = "unread", label = "Unread" },
     { id = "finished", label = "Done" },
+    { id = "favorites", label = "Fav" },
+    { id = "tbr", label = "TBR" },
 }
 
 local SORTS = { "recent", "title", "author", "progress" }
@@ -40,6 +42,16 @@ local function next_sort(current)
     return "recent"
 end
 
+local function resolve_grid_dims(settings)
+    local preset = (settings and settings.lockdown_mode) and "2x2" or (settings and settings.grid_preset or "3x2")
+    if preset == "2x2" then
+        return 2, 2, 4
+    elseif preset == "3x3" then
+        return 3, 3, 9
+    end
+    return 3, 2, 6
+end
+
 function LibraryView.build(shell, content_w, content_h)
     local plugin = shell.plugin
     local settings = plugin.settings
@@ -57,7 +69,9 @@ function LibraryView.build(shell, content_w, content_h)
     }, settings)
     state.current_dir = scan.dir
 
-    local per_page = (state.view_mode == "grid") and 6 or 6
+    local cols, rows, grid_per_page = resolve_grid_dims(settings)
+    local list_per_page = (settings and settings.lockdown_mode) and 3 or 6
+    local per_page = (state.view_mode == "grid") and grid_per_page or list_per_page
     local total_items = #scan.items
     local total_pages = math.max(1, math.ceil(total_items / per_page))
     state.page = math.max(1, math.min(total_pages, state.page or 1))
@@ -69,16 +83,16 @@ function LibraryView.build(shell, content_w, content_h)
         table.insert(filter_row, Components.PillBadge{
             text = f.label,
             filled = (state.filter == f.id),
-            font_size = 11,
-            pad_v = 4,
-            pad_h = 9,
+            font_size = 10,
+            pad_v = 3,
+            pad_h = 7,
             on_tap = function()
                 state.filter = f.id
                 state.page = 1
                 shell:rebuild()
             end,
         })
-        table.insert(filter_row, HorizontalSpan:new{ width = Theme:s(5) })
+        table.insert(filter_row, HorizontalSpan:new{ width = Theme:s(4) })
     end
 
     local actions_row = HorizontalGroup:new{
@@ -86,21 +100,21 @@ function LibraryView.build(shell, content_w, content_h)
         Components.PillBadge{
             text = "Sort: " .. (SORT_LABELS[state.sort] or "Recent"),
             subtle = true,
-            font_size = 11,
-            pad_v = 4,
-            pad_h = 9,
+            font_size = 10,
+            pad_v = 3,
+            pad_h = 8,
             on_tap = function()
                 state.sort = next_sort(state.sort)
                 state.page = 1
                 shell:rebuild()
             end,
         },
-        HorizontalSpan:new{ width = Theme:s(6) },
+        HorizontalSpan:new{ width = Theme:s(5) },
         Components.PillBadge{
             text = (state.view_mode == "grid") and "List" or "Grid",
-            font_size = 11,
-            pad_v = 4,
-            pad_h = 9,
+            font_size = 10,
+            pad_v = 3,
+            pad_h = 8,
             on_tap = function()
                 state.view_mode = (state.view_mode == "grid") and "list" or "grid"
                 state.page = 1
@@ -109,8 +123,8 @@ function LibraryView.build(shell, content_w, content_h)
         },
     }
 
-    local toolbar_h = Theme:s(34)
-    local left_bar_w = math.floor(inner_w * 0.56)
+    local toolbar_h = Theme:s(32)
+    local left_bar_w = math.floor(inner_w * 0.64)
     local toolbar = HorizontalGroup:new{
         align = "center",
         LeftContainer:new{
@@ -124,7 +138,7 @@ function LibraryView.build(shell, content_w, content_h)
     }
 
     -- 2. Folder / Zen Root Lock Strip
-    local path_strip_h = Theme:s(26)
+    local path_strip_h = Theme:s(24)
     local dir_label = scan.at_root and "Library Root" or (scan.dir:match("([^/]+)$") or scan.dir)
     local path_left = HorizontalGroup:new{
         align = "center",
@@ -136,9 +150,13 @@ function LibraryView.build(shell, content_w, content_h)
             pad_v = 2,
             pad_h = 8,
             on_tap = function()
-                state.current_dir = scan.parent_dir
-                state.page = 1
-                shell:rebuild()
+                if shell.enterLibraryFolder then
+                    shell:enterLibraryFolder(scan.parent_dir)
+                else
+                    state.current_dir = scan.parent_dir
+                    state.page = 1
+                    shell:rebuild()
+                end
             end,
         })
         table.insert(path_left, HorizontalSpan:new{ width = Theme:s(8) })
@@ -150,15 +168,17 @@ function LibraryView.build(shell, content_w, content_h)
         max_width = math.floor(inner_w * 0.55),
     })
 
-    local lock_text = (settings.zen_lock_root and scan.at_root) and "Zen Locked" or string.format("%d books", scan.total_books)
+    local lock_text = settings.lockdown_mode
+        and "Lockdown (2x2)"
+        or ((settings.zen_lock_root and scan.at_root) and "Zen Locked" or string.format("%d books", scan.total_books))
     local path_strip = HorizontalGroup:new{
         align = "center",
         LeftContainer:new{
-            dimen = Geom:new{ w = math.floor(inner_w * 0.68), h = path_strip_h },
+            dimen = Geom:new{ w = math.floor(inner_w * 0.64), h = path_strip_h },
             path_left,
         },
         RightContainer:new{
-            dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.68), h = path_strip_h },
+            dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.64), h = path_strip_h },
             TextWidget:new{
                 text = lock_text,
                 face = Theme:small(10),
@@ -168,7 +188,7 @@ function LibraryView.build(shell, content_w, content_h)
     }
 
     -- 3. Grid or List Content Area
-    local footer_h = Theme:s(38)
+    local footer_h = Theme:s(36)
     local body_h = math.max(Theme:s(200), content_h - toolbar_h - path_strip_h - footer_h - Theme:s(26))
     local start_idx = (state.page - 1) * per_page + 1
     local end_idx = math.min(total_items, start_idx + per_page - 1)
@@ -196,13 +216,11 @@ function LibraryView.build(shell, content_w, content_h)
             },
         }
     elseif state.view_mode == "grid" then
-        local cols = 3
-        local rows = 2
         local gap_x = Theme:s(12)
-        local gap_y = Theme:s(12)
+        local gap_y = Theme:s(10)
         local card_w = math.floor((inner_w - gap_x * (cols - 1)) / cols)
-        local card_h = math.floor((body_h - gap_y) / rows)
-        local cover_h = math.max(Theme:s(80), card_h - Theme:s(46))
+        local card_h = math.floor((body_h - gap_y * (rows - 1)) / rows)
+        local cover_h = math.max(Theme:s(64), card_h - Theme:s(42))
 
         local grid = VerticalGroup:new{ align = "left" }
         for r = 0, rows - 1 do
@@ -211,23 +229,34 @@ function LibraryView.build(shell, content_w, content_h)
                 local idx = start_idx + (r * cols) + c
                 local item = (idx <= end_idx) and scan.items[idx] or nil
                 if item then
+                    local is_fav = (not item.is_folder) and Data:isFavorite(item.filepath, settings)
+                    local title_str = is_fav and ("* " .. item.title) or item.title
                     local tile = Components.Tapable:new{
                         on_tap = function()
                             if item.is_folder then
-                                state.current_dir = item.filepath
-                                state.page = 1
-                                shell:rebuild()
+                                if shell.enterLibraryFolder then
+                                    shell:enterLibraryFolder(item.filepath)
+                                else
+                                    state.current_dir = item.filepath
+                                    state.page = 1
+                                    shell:rebuild()
+                                end
                             else
                                 plugin:openBook(item.filepath)
                             end
                         end,
+                        on_hold = (not item.is_folder) and function()
+                            plugin:showBookMenu(item, function()
+                                shell:rebuild()
+                            end)
+                        end or nil,
                         VerticalGroup:new{
                             align = "left",
                             Components.BookCoverWidget(item, card_w, cover_h, { cover_fit = settings.cover_fit }),
-                            VerticalSpan:new{ width = Theme:s(5) },
+                            VerticalSpan:new{ width = Theme:s(4) },
                             TextWidget:new{
-                                text = item.title,
-                                face = Theme:sansBold(12),
+                                text = title_str,
+                                face = Theme:sansBold(rows >= 3 and 11 or 12),
                                 fgcolor = Theme.ink,
                                 max_width = card_w,
                             },
@@ -261,19 +290,30 @@ function LibraryView.build(shell, content_w, content_h)
             local item = scan.items[idx]
             local pct_int = math.floor((item.percent or 0) * 100 + 0.5)
             local badge_str = item.is_folder and "FOLDER" or (pct_int > 0 and string.format("%d%%", pct_int) or "NEW")
+            local is_fav = (not item.is_folder) and Data:isFavorite(item.filepath, settings)
+            local title_str = is_fav and ("* " .. item.title) or item.title
             local title_w = math.floor(inner_w * 0.62)
             local right_w = inner_w - title_w - Theme:s(12)
 
             local row_widget = Components.Tapable:new{
                 on_tap = function()
                     if item.is_folder then
-                        state.current_dir = item.filepath
-                        state.page = 1
-                        shell:rebuild()
+                        if shell.enterLibraryFolder then
+                            shell:enterLibraryFolder(item.filepath)
+                        else
+                            state.current_dir = item.filepath
+                            state.page = 1
+                            shell:rebuild()
+                        end
                     else
                         plugin:openBook(item.filepath)
                     end
                 end,
+                on_hold = (not item.is_folder) and function()
+                    plugin:showBookMenu(item, function()
+                        shell:rebuild()
+                    end)
+                end or nil,
                 FrameContainer:new{
                     bordersize = 0,
                     padding_top = Theme:s(6),
@@ -288,7 +328,7 @@ function LibraryView.build(shell, content_w, content_h)
                             VerticalGroup:new{
                                 align = "left",
                                 TextWidget:new{
-                                    text = item.title,
+                                    text = title_str,
                                     face = Theme:sansBold(14),
                                     fgcolor = Theme.ink,
                                     max_width = title_w,

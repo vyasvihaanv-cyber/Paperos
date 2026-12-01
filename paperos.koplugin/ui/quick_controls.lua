@@ -58,7 +58,9 @@ function QuickControls:buildUI()
 
     local header_btns = HorizontalGroup:new{
         align = "center",
-        Components.PillBadge{
+    }
+    if not settings.lockdown_mode then
+        table.insert(header_btns, Components.PillBadge{
             text = "Customize",
             subtle = true,
             font_size = 11,
@@ -67,26 +69,24 @@ function QuickControls:buildUI()
             on_tap = function()
                 self:closeDrawer()
                 if self.plugin then
-                    local shell = self.plugin:showHome("settings")
-                    if shell then
-                        shell.settings_subview = "qc"
-                        shell.customizer_page = 1
-                        shell:rebuild()
+                    local shell = self.plugin:showHome()
+                    if shell and shell.openSettingsSubview then
+                        shell:openSettingsSubview("qc")
                     end
                 end
             end,
-        },
-        HorizontalSpan:new{ width = Theme:s(6) },
-        Components.PillBadge{
-            text = "Close",
-            font_size = 11,
-            pad_v = 3,
-            pad_h = 10,
-            on_tap = function()
-                self:closeDrawer()
-            end,
-        },
-    }
+        })
+        table.insert(header_btns, HorizontalSpan:new{ width = Theme:s(6) })
+    end
+    table.insert(header_btns, Components.PillBadge{
+        text = "Close",
+        font_size = 11,
+        pad_v = 3,
+        pad_h = 10,
+        on_tap = function()
+            self:closeDrawer()
+        end,
+    })
 
     local header = HorizontalGroup:new{
         align = "center",

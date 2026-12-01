@@ -189,6 +189,33 @@ Actions.CATALOG = {
         nav = false,
         qc = true,
     },
+    {
+        id = "bluetooth",
+        label = "BT",
+        qc_label = "Bluetooth",
+        subtitle = "Toggle BT",
+        kind = "hardware",
+        nav = false,
+        qc = true,
+    },
+    {
+        id = "incognito",
+        label = "Incognito",
+        qc_label = "Incognito",
+        subtitle = "Pause History",
+        kind = "paperos",
+        nav = true,
+        qc = true,
+    },
+    {
+        id = "lockdown",
+        label = "Lockdown",
+        qc_label = "Lockdown",
+        subtitle = "Focus Lock",
+        kind = "paperos",
+        nav = false,
+        qc = true,
+    },
 
     -- KOReader & .koplugin Actions
     {
@@ -484,6 +511,18 @@ function Actions:getTileStatus(action_id, plugin)
     elseif action_id == "auto_warmth" then
         local w = Hardware:getWarmth()
         return w.supported and string.format("%d%%", w.pct) or "N/A", (w.supported and w.pct > 0)
+    elseif action_id == "bluetooth" then
+        if not Hardware:hasBluetooth() then
+            return "N/A", false
+        end
+        local on = Hardware:isBluetoothOn()
+        return on and "On" or "Off", on
+    elseif action_id == "incognito" then
+        local on = settings.incognito_mode and true or false
+        return on and "Paused" or "Off", on
+    elseif action_id == "lockdown" then
+        local on = settings.lockdown_mode and true or false
+        return on and "Locked" or "Off", on
     end
     local def = self:get(action_id, settings.custom_koplugin_actions)
     return (def and def.subtitle) or "Action", false
@@ -501,7 +540,6 @@ function Actions:execute(action_id, ctx)
             ctx.close_qc()
         end
         if shell then
-            shell.settings_subview = nil
             shell:switchTab(action_id)
         elseif plugin then
             plugin:showHome(action_id)
@@ -520,10 +558,7 @@ function Actions:execute(action_id, ctx)
             shell = plugin:showHome("settings")
         end
         if shell then
-            shell.active_tab = "settings"
-            shell.settings_subview = subview_map[action_id]
-            shell.customizer_page = 1
-            shell:rebuild()
+            shell:openSettingsSubview(subview_map[action_id])
         end
         return true, "ui"
     elseif action_id == "controls" then
@@ -572,6 +607,9 @@ function Actions:execute(action_id, ctx)
         return true, "fast"
     elseif action_id == "night" then
         Hardware:toggleNightMode()
+        if settings.lighting_schedule == "night_sync" then
+            Hardware:applyLightingSchedule("night_sync")
+        end
         return true, "full"
     elseif action_id == "frontlight" then
         Hardware:toggleFrontlight()
@@ -605,6 +643,22 @@ function Actions:execute(action_id, ctx)
             end
         end
         return true, "fast"
+    elseif action_id == "bluetooth" then
+        Hardware:toggleBluetooth()
+        return true, "fast"
+    elseif action_id == "incognito" then
+        if plugin then
+            plugin:toggleSetting("incognito_mode")
+        end
+        return true, "fast"
+    elseif action_id == "lockdown" then
+        if plugin then
+            local locked = plugin:toggleSetting("lockdown_mode")
+            if locked then
+                plugin:setSetting("zen_lock_root", true)
+            end
+        end
+        return true, "ui"
     end
 
     -- KOReader / .koplugin Dispatcher or Event execution

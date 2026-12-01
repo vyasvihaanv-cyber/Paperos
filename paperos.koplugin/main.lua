@@ -22,6 +22,8 @@ local _ = require("gettext")
 local Data = require("core/data")
 local PaperOSShell = require("ui/shell")
 local QuickControls = require("ui/quick_controls")
+local BookMenu = require("ui/book_menu")
+local Hardware = require("core/hardware")
 local ReaderOverlay = require("ui/reader_overlay")
 local Refresh = require("core/refresh")
 local Theme = require("core/theme")
@@ -34,14 +36,26 @@ local DEFAULT_SETTINGS = {
     zen_lock_root = true,
     minimal_reader = true,
     daily_goal_mins = 30,
+    home_preset = "balanced", -- "balanced" | "minimal" | "focus" | "editorial"
+    show_datetime = true,
+    show_goal = true,
     show_quote = true,
     show_stats = true,
+    show_strip = true,
+    strip_source = "recent", -- "recent" | "favorites" | "tbr" | "reading" | "finished"
     flash_every_n = 12,
     default_library_view = "grid",
+    grid_preset = "3x2", -- "2x2" | "3x2" | "3x3"
     cover_fit = "fit", -- "fit" | "fill"
     ui_font = "sans", -- "sans" | "serif" | "compact"
     wallpaper = "dots", -- "none" | "dots" | "grid" | "waves"
     reader_font_family = "serif", -- "serif" | "sans"
+    incognito_mode = false,
+    lockdown_mode = false,
+    lighting_schedule = "off", -- "off" | "night_sync" | "evening"
+    favorites = {},
+    tbr_books = {},
+    bookmarks = {},
     nav_items = DEFAULT_NAV_ITEMS,
     qc_tiles = DEFAULT_QC_TILES,
     qc_show_brightness = true,
@@ -53,8 +67,8 @@ local DEFAULT_SETTINGS = {
 local function copy_list(src)
     local out = {}
     if type(src) == "table" then
-        for _, v in ipairs(src) do
-            table.insert(out, v)
+        for k, v in pairs(src) do
+            out[k] = (type(v) == "table") and copy_list(v) or v
         end
     end
     return out
@@ -224,6 +238,8 @@ end
 
 function PaperOS:init()
     self:loadSettings()
+    Hardware:recordBatterySample()
+    Hardware:applyLightingSchedule(self.settings.lighting_schedule)
     self:onDispatcherRegisterActions()
 
     if self.ui and self.ui.menu and self.ui.menu.registerToMainMenu then
@@ -280,6 +296,12 @@ function PaperOS:registerReaderHooks()
         return Geom:new{ x = 0, y = 0, w = sw, h = math.floor(sh * 0.14) }
     end
 
+    local function bottom_swipe_range()
+        local sw, sh = Theme:screenSize()
+        local h = math.floor(sh * 0.14)
+        return Geom:new{ x = 0, y = sh - h, w = sw, h = h }
+    end
+
     local function top_center_tap_range()
         local sw, sh = Theme:screenSize()
         local x0 = math.floor(sw * 0.25)
@@ -292,6 +314,12 @@ function PaperOS:registerReaderHooks()
         GestureRange:new{
             ges = "swipe",
             range = top_swipe_range,
+        },
+    }
+    self.ges_events.PaperOSReaderSwipeUp = {
+        GestureRange:new{
+            ges = "swipe",
+            range = bottom_swipe_range,
         },
     }
     if self.settings.minimal_reader then
@@ -316,8 +344,16 @@ function PaperOS:onPaperOSReaderSwipeDown(_, ges)
     return false
 end
 
+function PaperOS:onPaperOSReaderSwipeUp(_, ges)
+    if ges and ges.direction == "north" and self.settings and self.settings.minimal_reader and not self.settings.lockdown_mode then
+        self:showReaderOverlay()
+        return true
+    end
+    return false
+end
+
 function PaperOS:onPaperOSReaderTopTap()
-    if self.settings and self.settings.minimal_reader then
+    if self.settings and self.settings.minimal_reader and not self.settings.lockdown_mode then
         self:showReaderOverlay()
         return true
     end
@@ -334,8 +370,9 @@ function PaperOS:onPaperOSShowQuickControls()
     return true
 end
 
-function PaperOS:showHome(tab_id)
+function PaperOS:showHome(tab_id, opts)
     Data:clearCache()
+    opts = opts or {}
     if self.shell then
         if tab_id then
             self.shell:switchTab(tab_id)
@@ -348,9 +385,19 @@ function PaperOS:showHome(tab_id)
     self.shell = PaperOSShell:new{
         plugin = self,
         active_tab = tab_id or "home",
+        restore_state = opts.restore_state,
     }
     UIManager:show(self.shell)
     return self.shell
+end
+
+function PaperOS:returnFromReader()
+    local ret = self.return_state
+    self.return_state = nil
+    if ret and ret.active_tab then
+        return self:showHome(ret.active_tab, { restore_state = ret })
+    end
+    return self:showHome("home")
 end
 
 function PaperOS:closeHome()
@@ -370,6 +417,19 @@ function PaperOS:showQuickControls(on_close)
     return qc
 end
 
+function PaperOS:showBookMenu(book, on_updated)
+    if self.settings and self.settings.lockdown_mode then
+        return nil
+    end
+    local bm = BookMenu:new{
+        plugin = self,
+        book = book,
+        on_updated = on_updated,
+    }
+    UIManager:show(bm)
+    return bm
+end
+
 function PaperOS:showReaderOverlay()
     local overlay = ReaderOverlay:new{
         plugin = self,
@@ -382,6 +442,9 @@ end
 function PaperOS:openBook(filepath)
     if not filepath or filepath == "" then
         return false
+    end
+    if self.shell and self.shell.captureSnapshot then
+        self.return_state = self.shell:captureSnapshot()
     end
     self:closeHome()
     local ok, ReaderUI = pcall(require, "apps/reader/readerui")

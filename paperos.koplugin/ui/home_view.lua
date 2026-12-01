@@ -19,6 +19,24 @@ local Theme = require("core/theme")
 
 local HomeView = {}
 
+local STRIP_SOURCES = { "recent", "favorites", "tbr", "reading", "finished" }
+local STRIP_LABELS = {
+    recent = "Recent",
+    favorites = "Favorites",
+    tbr = "To Be Read",
+    reading = "Reading",
+    finished = "Finished",
+}
+
+local function next_strip_source(cur)
+    for i, s in ipairs(STRIP_SOURCES) do
+        if s == cur then
+            return STRIP_SOURCES[(i % #STRIP_SOURCES) + 1]
+        end
+    end
+    return "recent"
+end
+
 local function greeting_for_hour()
     local hour = tonumber(os.date("%H")) or 12
     if hour < 12 then
@@ -77,50 +95,80 @@ function HomeView.build(shell, content_w, content_h)
     local inner_w = content_w - pad_x * 2
     local gap_v = Theme:s(10)
 
+    local preset = settings.home_preset or "balanced"
+    local show_datetime = (settings.show_datetime ~= false)
+    local show_goal = (settings.show_goal ~= false) and (preset ~= "editorial")
+    local show_stats = (settings.show_stats ~= false) and (preset == "balanced" or preset == "focus")
+    local show_strip = (settings.show_strip ~= false) and (preset == "balanced" or preset == "editorial")
+    local show_quote = (settings.show_quote ~= false) and (preset == "balanced" or preset == "editorial")
+
     local recent = Data:getRecentBooks(6)
     local current_book = recent[1]
-    local stats = Data:getReadingStats(settings.daily_goal_mins or 30)
+    local strip_src = settings.strip_source or "recent"
+    local strip_books = Data:getBooksBySource(strip_src, 4, settings)
+    if strip_src == "recent" and current_book then
+        local filtered = {}
+        for _, b in ipairs(strip_books) do
+            if b.filepath ~= current_book.filepath then
+                table.insert(filtered, b)
+            end
+        end
+        strip_books = filtered
+    end
 
+    local stats = Data:getReadingStats(settings.daily_goal_mins or 30)
     local sections = VerticalGroup:new{ align = "left" }
 
-    -- 1. Greeting & Daily Reading Goal Card
-    local goal_text = string.format("%d / %d min today", stats.today_mins, stats.goal_mins)
-    local greeting_card = Components.CardFrame{
-        padding = Theme:s(12),
-        child = VerticalGroup:new{
+    -- 1. Date & Time Greeting + Optional Daily Reading Goal Card
+    if show_datetime or show_goal then
+        local greet_left = show_datetime
+            and (greeting_for_hour() .. " · " .. os.date("%a, %b %d"))
+            or greeting_for_hour()
+        local right_lbl = settings.incognito_mode
+            and "Incognito"
+            or (show_goal and string.format("%d / %d min", stats.today_mins, stats.goal_mins) or os.date("%H:%M"))
+
+        local card_body = VerticalGroup:new{
             align = "left",
             HorizontalGroup:new{
                 LeftContainer:new{
-                    dimen = Geom:new{ w = math.floor((inner_w - Theme:s(28)) * 0.55), h = Theme:s(24) },
+                    dimen = Geom:new{ w = math.floor((inner_w - Theme:s(28)) * 0.64), h = Theme:s(22) },
                     TextWidget:new{
-                        text = greeting_for_hour(),
-                        face = Theme:sansBold(18),
+                        text = greet_left,
+                        face = Theme:sansBold(15),
                         fgcolor = Theme.ink,
+                        max_width = math.floor((inner_w - Theme:s(28)) * 0.62),
                     },
                 },
                 RightContainer:new{
-                    dimen = Geom:new{ w = (inner_w - Theme:s(28)) - math.floor((inner_w - Theme:s(28)) * 0.55), h = Theme:s(24) },
+                    dimen = Geom:new{ w = (inner_w - Theme:s(28)) - math.floor((inner_w - Theme:s(28)) * 0.64), h = Theme:s(22) },
                     TextWidget:new{
-                        text = goal_text,
-                        face = Theme:small(12),
+                        text = right_lbl,
+                        face = Theme:small(11),
                         fgcolor = Theme.ink_secondary,
                     },
                 },
             },
-            VerticalSpan:new{ width = Theme:s(8) },
-            Components.MinimalProgressBar{
+        }
+        if show_goal then
+            table.insert(card_body, VerticalSpan:new{ width = Theme:s(7) })
+            table.insert(card_body, Components.MinimalProgressBar{
                 width = inner_w - Theme:s(28),
                 height = Theme:s(6),
                 percent = stats.goal_pct,
-            },
-        },
-    }
-    table.insert(sections, greeting_card)
-    table.insert(sections, VerticalSpan:new{ width = gap_v })
+            })
+        end
+
+        table.insert(sections, Components.CardFrame{
+            padding = Theme:s(11),
+            child = card_body,
+        })
+        table.insert(sections, VerticalSpan:new{ width = gap_v })
+    end
 
     -- 2. Continue Reading Hero Card
     local cover_w = Theme:s(86)
-    local cover_h = Theme:s(124)
+    local cover_h = Theme:s(122)
     local hero_inner_w = inner_w - Theme:s(30)
     local meta_w = math.max(Theme:s(120), hero_inner_w - cover_w - Theme:s(16))
 
@@ -209,16 +257,21 @@ function HomeView.build(shell, content_w, content_h)
 
     local hero_card = Components.CardFrame{
         strong = true,
-        padding = Theme:s(14),
+        padding = Theme:s(13),
         on_tap = current_book and function()
             plugin:openBook(current_book.filepath)
+        end or nil,
+        on_hold = current_book and function()
+            plugin:showBookMenu(current_book, function()
+                shell:rebuild()
+            end)
         end or nil,
         child = hero_child,
     }
     table.insert(sections, hero_card)
 
     -- 3. Reading Stats & 7-Day Streak Card
-    if settings.show_stats ~= false then
+    if show_stats then
         table.insert(sections, VerticalSpan:new{ width = gap_v })
         local stats_inner_w = inner_w - Theme:s(26)
         local left_stats_w = math.floor(stats_inner_w * 0.56)
@@ -226,18 +279,18 @@ function HomeView.build(shell, content_w, content_h)
 
         local function stat_block(num_str, label_str)
             return LeftContainer:new{
-                dimen = Geom:new{ w = stat_col_w, h = Theme:s(44) },
+                dimen = Geom:new{ w = stat_col_w, h = Theme:s(40) },
                 VerticalGroup:new{
                     align = "left",
                     TextWidget:new{
                         text = num_str,
-                        face = Theme:sansBold(17),
+                        face = Theme:sansBold(16),
                         fgcolor = Theme.ink,
                     },
                     VerticalSpan:new{ width = Theme:s(2) },
                     TextWidget:new{
                         text = label_str,
-                        face = Theme:small(11),
+                        face = Theme:small(10),
                         fgcolor = Theme.ink_secondary,
                     },
                 },
@@ -245,7 +298,7 @@ function HomeView.build(shell, content_w, content_h)
         end
 
         local stats_card = Components.CardFrame{
-            padding = Theme:s(12),
+            padding = Theme:s(10),
             child = HorizontalGroup:new{
                 align = "center",
                 HorizontalGroup:new{
@@ -254,36 +307,61 @@ function HomeView.build(shell, content_w, content_h)
                     stat_block(tostring(stats.finished_count), "Finished"),
                 },
                 RightContainer:new{
-                    dimen = Geom:new{ w = stats_inner_w - left_stats_w, h = Theme:s(46) },
-                    build_sparkline(stats.week_mins, Theme:s(30)),
+                    dimen = Geom:new{ w = stats_inner_w - left_stats_w, h = Theme:s(42) },
+                    build_sparkline(stats.week_mins, Theme:s(26)),
                 },
             },
         }
         table.insert(sections, stats_card)
     end
 
-    -- 4. Up Next Recent Strip (when vertical space allows)
-    if #recent > 1 and content_h >= Theme:s(520) then
+    -- 4. Book Strip with Tappable Source Switcher
+    if show_strip and #strip_books > 0 and content_h >= Theme:s(480) then
         table.insert(sections, VerticalSpan:new{ width = gap_v })
-        table.insert(sections, TextWidget:new{
-            text = "UP NEXT",
-            face = Theme:small(11),
-            fgcolor = Theme.ink_secondary,
+        table.insert(sections, HorizontalGroup:new{
+            align = "center",
+            LeftContainer:new{
+                dimen = Geom:new{ w = math.floor(inner_w * 0.55), h = Theme:s(20) },
+                TextWidget:new{
+                    text = "BOOK STRIP",
+                    face = Theme:small(10),
+                    fgcolor = Theme.ink_secondary,
+                },
+            },
+            RightContainer:new{
+                dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.55), h = Theme:s(20) },
+                Components.PillBadge{
+                    text = "Source: " .. (STRIP_LABELS[strip_src] or "Recent") .. " >",
+                    subtle = true,
+                    font_size = 10,
+                    pad_v = 2,
+                    pad_h = 8,
+                    on_tap = function()
+                        plugin:setSetting("strip_source", next_strip_source(strip_src))
+                        shell:rebuild()
+                    end,
+                },
+            },
         })
         table.insert(sections, VerticalSpan:new{ width = Theme:s(6) })
 
         local strip = HorizontalGroup:new{ align = "top" }
-        local max_up = math.min(3, #recent - 1)
+        local max_up = math.min(3, #strip_books)
         local slot_gap = Theme:s(10)
         local slot_w = math.floor((inner_w - slot_gap * 2) / 3)
-        local mini_h = Theme:s(84)
+        local mini_h = Theme:s(80)
 
         for i = 1, max_up do
-            local b = recent[i + 1]
+            local b = strip_books[i]
             local card = Components.CardFrame{
                 padding = Theme:s(8),
                 on_tap = function()
                     plugin:openBook(b.filepath)
+                end,
+                on_hold = function()
+                    plugin:showBookMenu(b, function()
+                        shell:rebuild()
+                    end)
                 end,
                 child = VerticalGroup:new{
                     align = "center",
@@ -306,12 +384,12 @@ function HomeView.build(shell, content_w, content_h)
     end
 
     -- 5. Daily Literary Quote Footer (tap cycles quote with scoped Refresh:fast)
-    if settings.show_quote ~= false then
+    if show_quote then
         table.insert(sections, VerticalSpan:new{ width = gap_v })
         local quote = Data:getQuote(shell.quote_index)
         local quote_card
         quote_card = Components.CardFrame{
-            padding = Theme:s(11),
+            padding = Theme:s(10),
             background = Theme.surface_subtle,
             on_tap = function()
                 shell.quote_index = Data:nextQuoteIndex(shell.quote_index)

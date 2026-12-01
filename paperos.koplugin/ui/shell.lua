@@ -23,12 +23,25 @@ local PaperOSShell = InputContainer:extend{
     settings_subview = nil,
     settings_page = 1,
     customizer_page = 1,
+    restore_state = nil,
 }
 
 local TAB_TITLES = {
     home = "AeraOS",
     library = "Library",
     settings = "AeraOS Settings",
+}
+
+local SUBVIEW_TITLES = {
+    home_cfg = "Home & Widgets",
+    library_cfg = "Library & Covers",
+    appearance = "Fonts & Wallpapers",
+    focus_cfg = "Focus & Schedules",
+    device = "Device Properties",
+    koreader = "KOReader Built-ins",
+    nav = "Customize Nav Bar",
+    qc = "Customize Controls",
+    general = "General & E-Ink",
 }
 
 function PaperOSShell:init()
@@ -40,6 +53,21 @@ function PaperOSShell:init()
         page = 1,
         total_pages = 1,
     }
+    self.nav_history = {}
+
+    if self.restore_state then
+        self.active_tab = self.restore_state.active_tab or self.active_tab
+        self.settings_subview = self.restore_state.settings_subview
+        self.customizer_page = self.restore_state.customizer_page or 1
+        self.library_state.current_dir = self.restore_state.library_dir
+        self.library_state.page = self.restore_state.library_page or 1
+        if type(self.restore_state.nav_history) == "table" then
+            for _, snap in ipairs(self.restore_state.nav_history) do
+                table.insert(self.nav_history, snap)
+            end
+        end
+        self.restore_state = nil
+    end
 
     self.ges_events = {
         ShellSwipe = {
@@ -59,14 +87,74 @@ function PaperOSShell:init()
     self:rebuild(true)
 end
 
+function PaperOSShell:captureSnapshot()
+    local hist_copy = {}
+    for _, s in ipairs(self.nav_history or {}) do
+        table.insert(hist_copy, {
+            active_tab = s.active_tab,
+            settings_subview = s.settings_subview,
+            customizer_page = s.customizer_page,
+            library_dir = s.library_dir,
+            library_page = s.library_page,
+        })
+    end
+    return {
+        active_tab = self.active_tab,
+        settings_subview = self.settings_subview,
+        customizer_page = self.customizer_page,
+        library_dir = self.library_state and self.library_state.current_dir or nil,
+        library_page = self.library_state and self.library_state.page or 1,
+        nav_history = hist_copy,
+    }
+end
+
+function PaperOSShell:pushHistory()
+    local snap = {
+        active_tab = self.active_tab,
+        settings_subview = self.settings_subview,
+        customizer_page = self.customizer_page,
+        library_dir = self.library_state and self.library_state.current_dir or nil,
+        library_page = self.library_state and self.library_state.page or 1,
+    }
+    local top = self.nav_history[#self.nav_history]
+    if top and top.active_tab == snap.active_tab
+        and top.settings_subview == snap.settings_subview
+        and top.library_dir == snap.library_dir
+        and top.library_page == snap.library_page then
+        return
+    end
+    table.insert(self.nav_history, snap)
+    if #self.nav_history > 24 then
+        table.remove(self.nav_history, 1)
+    end
+end
+
+function PaperOSShell:goBack()
+    local prev = table.remove(self.nav_history)
+    if not prev then
+        return false
+    end
+    self.active_tab = prev.active_tab or "home"
+    self.settings_subview = prev.settings_subview
+    self.customizer_page = prev.customizer_page or 1
+    if self.library_state then
+        self.library_state.current_dir = prev.library_dir
+        self.library_state.page = prev.library_page or 1
+    end
+    self:rebuild()
+    return true
+end
+
 function PaperOSShell:getNavItems()
     local settings = (self.plugin and self.plugin.settings) or {}
     local raw_ids = settings.nav_items or { "home", "library", "controls", "settings" }
     local items = {}
     for _, id in ipairs(raw_ids) do
-        local def = Actions:get(id, settings.custom_koplugin_actions)
-        if def then
-            table.insert(items, { id = def.id, label = def.label })
+        if not (settings.lockdown_mode and id == "settings") then
+            local def = Actions:get(id, settings.custom_koplugin_actions)
+            if def then
+                table.insert(items, { id = def.id, label = def.label })
+            end
         end
     end
     if #items == 0 then
@@ -74,7 +162,6 @@ function PaperOSShell:getNavItems()
             { id = "home", label = "Home" },
             { id = "library", label = "Library" },
             { id = "controls", label = "Controls" },
-            { id = "settings", label = "Settings" },
         }
     end
     return items
@@ -91,7 +178,7 @@ function PaperOSShell:getSwipeableScreenTabs()
         end
     end
     for _, fallback in ipairs({ "home", "library", "settings" }) do
-        if not seen[fallback] then
+        if not seen[fallback] and not (self.plugin and self.plugin.settings and self.plugin.settings.lockdown_mode and fallback == "settings") then
             table.insert(tabs, fallback)
         end
     end
@@ -119,18 +206,31 @@ function PaperOSShell:switchAdjacentTab(delta)
 end
 
 function PaperOSShell:rebuild(skip_refresh)
-    Theme:applySettings(self.plugin and self.plugin.settings)
+    local settings = (self.plugin and self.plugin.settings) or {}
+    Theme:applySettings(settings)
     local sw, sh = Theme:screenSize()
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
 
+    -- Hide bottom nav bar inside Settings and all Settings subviews
+    local show_tabbar = (self.active_tab ~= "settings")
     local header_h = Theme:s(44)
-    local tabbar_h = Theme:s(52)
+    local tabbar_h = show_tabbar and Theme:s(52) or 0
     local content_h = math.max(Theme:s(200), sh - header_h - tabbar_h)
+
+    local header_title = TAB_TITLES[self.active_tab] or "AeraOS"
+    if self.active_tab == "settings" and self.settings_subview and SUBVIEW_TITLES[self.settings_subview] then
+        header_title = SUBVIEW_TITLES[self.settings_subview]
+    end
 
     local header = Components.HeaderBar{
         width = sw,
         height = header_h,
-        title = TAB_TITLES[self.active_tab] or "AeraOS",
+        title = header_title,
+        settings = settings,
+        show_back = (#self.nav_history > 0),
+        on_back = function()
+            self:goBack()
+        end,
     }
 
     local body
@@ -142,44 +242,50 @@ function PaperOSShell:rebuild(skip_refresh)
         body = HomeView.build(self, sw, content_h)
     end
 
-    local tabbar = Components.BottomTabBar{
-        width = sw,
-        height = tabbar_h,
-        active_tab = self.active_tab,
-        items = self:getNavItems(),
-        on_select = function(action_id)
-            local _, refresh_mode = Actions:execute(action_id, {
-                plugin = self.plugin,
-                shell = self,
-                on_qc_close = function()
-                    self:rebuild(true)
-                    Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
-                end,
-            })
-            if action_id ~= "home" and action_id ~= "library" and action_id ~= "settings" and action_id ~= "controls" and action_id ~= "resume" and action_id ~= "classic" then
-                if refresh_mode == "full" then
-                    Refresh:full("all")
-                elseif refresh_mode == "fast" then
-                    self:rebuild(true)
-                    Refresh:fast(self, self.dimen)
-                else
-                    self:rebuild()
-                end
-            end
-        end,
+    local root_col = VerticalGroup:new{
+        align = "left",
+        header,
+        body,
     }
+
+    if show_tabbar then
+        local tabbar = Components.BottomTabBar{
+            width = sw,
+            height = tabbar_h,
+            active_tab = self.active_tab,
+            items = self:getNavItems(),
+            on_select = function(action_id)
+                local _, refresh_mode = Actions:execute(action_id, {
+                    plugin = self.plugin,
+                    shell = self,
+                    on_qc_close = function()
+                        self:rebuild(true)
+                        Refresh:ui(self, self.dimen, self.plugin and self.plugin.settings)
+                    end,
+                })
+                if action_id ~= "home" and action_id ~= "library" and action_id ~= "settings"
+                    and action_id ~= "controls" and action_id ~= "resume" and action_id ~= "classic"
+                    and action_id ~= "device_info" and action_id ~= "ko_builtins" and action_id ~= "appearance" then
+                    if refresh_mode == "full" then
+                        Refresh:full("all")
+                    elseif refresh_mode == "fast" then
+                        self:rebuild(true)
+                        Refresh:fast(self, self.dimen)
+                    else
+                        self:rebuild()
+                    end
+                end
+            end,
+        }
+        table.insert(root_col, tabbar)
+    end
 
     self[1] = FrameContainer:new{
         bordersize = 0,
         padding = 0,
         margin = 0,
         background = Theme.paper,
-        VerticalGroup:new{
-            align = "left",
-            header,
-            body,
-            tabbar,
-        },
+        root_col,
     }
 
     if not skip_refresh then
@@ -187,17 +293,35 @@ function PaperOSShell:rebuild(skip_refresh)
     end
 end
 
-function PaperOSShell:switchTab(tab_id)
-    if self.active_tab ~= tab_id then
+function PaperOSShell:switchTab(tab_id, opts)
+    opts = opts or {}
+    if self.active_tab ~= tab_id or (tab_id == "settings" and self.settings_subview ~= nil) then
+        if not opts.no_history then
+            self:pushHistory()
+        end
         self.active_tab = tab_id
         if tab_id ~= "settings" then
             self.settings_subview = nil
+        else
+            self.settings_subview = nil
         end
         self:rebuild()
-    elseif tab_id == "settings" and self.settings_subview ~= nil then
-        self.settings_subview = nil
-        self:rebuild()
     end
+end
+
+function PaperOSShell:openSettingsSubview(subview_id)
+    self:pushHistory()
+    self.active_tab = "settings"
+    self.settings_subview = subview_id
+    self.customizer_page = 1
+    self:rebuild()
+end
+
+function PaperOSShell:enterLibraryFolder(dir_path)
+    self:pushHistory()
+    self.library_state.current_dir = dir_path
+    self.library_state.page = 1
+    self:rebuild()
 end
 
 function PaperOSShell:onLibraryNextPage()
@@ -227,13 +351,11 @@ function PaperOSShell:onPrevPage()
 end
 
 function PaperOSShell:onCloseShell()
-    if self.active_tab == "settings" and self.settings_subview ~= nil then
-        self.settings_subview = nil
-        self:rebuild()
+    if self:goBack() then
         return true
     end
     if self.active_tab ~= "home" then
-        self:switchTab("home")
+        self:switchTab("home", { no_history = true })
         return true
     end
     if self.plugin then

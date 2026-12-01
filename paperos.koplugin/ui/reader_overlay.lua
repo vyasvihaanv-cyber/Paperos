@@ -8,6 +8,7 @@ local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local LeftContainer = require("ui/widget/container/leftcontainer")
+local LineWidget = require("ui/widget/linewidget")
 local RightContainer = require("ui/widget/container/rightcontainer")
 local TextWidget = require("ui/widget/textwidget")
 local TopContainer = require("ui/widget/container/topcontainer")
@@ -23,6 +24,8 @@ local ReaderOverlay = InputContainer:extend{
     name = "paperos_reader_overlay",
     plugin = nil,
     reader_ui = nil,
+    hud_tab = "browse", -- "browse" | "toc" | "marks" | "info" | "endbook"
+    list_page = 1,
 }
 
 function ReaderOverlay:init()
@@ -39,15 +42,22 @@ end
 
 function ReaderOverlay:getBookProgress()
     local title = "Reading"
+    local authors = ""
+    local filepath = nil
     local page = 1
     local total = 1
     local pct = 0
+    local toc = {}
 
     local ui = self.reader_ui or (self.plugin and self.plugin.ui)
     if ui and ui.document then
+        filepath = ui.document.file
         local props = ui.doc_props or (ui.document.getProps and ui.document:getProps()) or {}
         if props.title and props.title ~= "" then
             title = props.title
+        end
+        if props.authors and props.authors ~= "" then
+            authors = props.authors
         end
         if ui.document.getPageCount then
             total = math.max(1, ui.document:getPageCount() or 1)
@@ -58,14 +68,58 @@ function ReaderOverlay:getBookProgress()
             page = math.max(1, ui.paging.current_page)
         end
         pct = math.max(0, math.min(100, math.floor((page / total) * 100 + 0.5)))
+
+        if ui.toc and type(ui.toc.toc) == "table" then
+            toc = ui.toc.toc
+        elseif ui.document.getToc then
+            local ok_t, t = pcall(function() return ui.document:getToc() end)
+            if ok_t and type(t) == "table" then
+                toc = t
+            end
+        end
     end
 
     return {
         title = title,
+        authors = authors,
+        filepath = filepath or title,
         page = page,
         total = total,
         pct = pct,
+        toc = toc,
     }
+end
+
+function ReaderOverlay:getBookmarks(filepath)
+    local settings = self.plugin and self.plugin.settings
+    if not settings then return {} end
+    settings.bookmarks = settings.bookmarks or {}
+    settings.bookmarks[filepath] = settings.bookmarks[filepath] or {}
+    return settings.bookmarks[filepath]
+end
+
+function ReaderOverlay:hasBookmark(filepath, page)
+    for _, p in ipairs(self:getBookmarks(filepath)) do
+        if p == page then
+            return true
+        end
+    end
+    return false
+end
+
+function ReaderOverlay:toggleBookmark(filepath, page)
+    local list = self:getBookmarks(filepath)
+    for i, p in ipairs(list) do
+        if p == page then
+            table.remove(list, i)
+            if self.plugin then self.plugin:saveSettings() end
+            return false
+        end
+    end
+    table.insert(list, page)
+    table.sort(list)
+    if self.plugin then self.plugin:saveSettings() end
+    return true
 end
 
 function ReaderOverlay:buildUI()
@@ -76,9 +130,9 @@ function ReaderOverlay:buildUI()
     local bar_w = math.min(sw - Theme:s(24), Theme:s(560))
     local inner_w = bar_w - Theme:s(24)
 
-    -- Top Floating Zen Bar
-    local home_btn = Components.PillBadge{
-        text = "<- Home",
+    -- Top Floating Zen Bar (Return goes to previous screen, NO Controls button)
+    local back_btn = Components.PillBadge{
+        text = "<- Back",
         filled = true,
         font_size = 11,
         pad_v = 4,
@@ -86,7 +140,11 @@ function ReaderOverlay:buildUI()
         on_tap = function()
             self:closeOverlay()
             if self.plugin then
-                self.plugin:showHome()
+                if self.plugin.returnFromReader then
+                    self.plugin:returnFromReader()
+                else
+                    self.plugin:showHome()
+                end
             end
         end,
     }
@@ -120,7 +178,7 @@ function ReaderOverlay:buildUI()
                 dimen = Geom:new{ w = top_left_w, h = Theme:s(30) },
                 HorizontalGroup:new{
                     align = "center",
-                    home_btn,
+                    back_btn,
                     HorizontalSpan:new{ width = Theme:s(10) },
                     TextWidget:new{
                         text = info.title,
@@ -137,78 +195,319 @@ function ReaderOverlay:buildUI()
         },
     }
 
-    -- Bottom Floating Zen Card
-    local cur_font = (self.plugin and self.plugin.settings and self.plugin.settings.reader_font_family == "sans") and "Sans" or "Serif"
-    local font_row = HorizontalGroup:new{
-        align = "center",
-        Components.PillBadge{
-            text = cur_font,
-            font_size = 11,
+    -- HUD Tab Switcher
+    local tab_defs = {
+        { id = "browse", label = "Browse" },
+        { id = "toc", label = "TOC" },
+        { id = "marks", label = "Bookmarks" },
+        { id = "info", label = "Details" },
+    }
+    local tab_row = HorizontalGroup:new{ align = "center" }
+    for idx, t in ipairs(tab_defs) do
+        table.insert(tab_row, Components.PillBadge{
+            text = t.label,
+            filled = (self.hud_tab == t.id),
+            font_size = 10,
             pad_v = 3,
-            pad_h = 8,
+            pad_h = 9,
             on_tap = function()
-                if self.plugin then
-                    local next_f = (cur_font == "Serif") and "sans" or "serif"
-                    self.plugin:setSetting("reader_font_family", next_f)
-                    UIManager:sendEvent(Event:new("SetFont", next_f == "serif" and "Noto Serif" or "Noto Sans"))
-                end
+                self.hud_tab = t.id
+                self.list_page = 1
                 self:buildUI()
                 Refresh:ui(self, self.bottom_bar.dimen, self.plugin and self.plugin.settings)
             end,
-        },
-        HorizontalSpan:new{ width = Theme:s(6) },
-        Components.PillBadge{
-            text = "A-",
-            font_size = 12,
-            pad_v = 3,
-            pad_h = 10,
-            on_tap = function()
-                UIManager:sendEvent(Event:new("DecreaseFontSize", 1))
-                Refresh:ui(self, nil, self.plugin and self.plugin.settings)
-            end,
-        },
-        HorizontalSpan:new{ width = Theme:s(6) },
-        Components.PillBadge{
-            text = "A+",
-            font_size = 12,
-            pad_v = 3,
-            pad_h = 10,
-            on_tap = function()
-                UIManager:sendEvent(Event:new("IncreaseFontSize", 1))
-                Refresh:ui(self, nil, self.plugin and self.plugin.settings)
-            end,
-        },
+        })
+        if idx < #tab_defs then
+            table.insert(tab_row, HorizontalSpan:new{ width = Theme:s(6) })
+        end
+    end
+
+    local bottom_body = VerticalGroup:new{
+        align = "left",
+        tab_row,
+        VerticalSpan:new{ width = Theme:s(10) },
     }
 
-    local bottom_header = HorizontalGroup:new{
-        align = "center",
-        LeftContainer:new{
-            dimen = Geom:new{ w = math.floor(inner_w * 0.52), h = Theme:s(26) },
-            TextWidget:new{
-                text = string.format("Page %d of %d  (%d%%)", info.page, info.total, info.pct),
-                face = Theme:sansBold(12),
-                fgcolor = Theme.ink,
+    if self.hud_tab == "toc" then
+        local toc = info.toc or {}
+        if #toc == 0 then
+            table.insert(bottom_body, CenterContainer:new{
+                dimen = Geom:new{ w = inner_w, h = Theme:s(64) },
+                TextWidget:new{
+                    text = "No Table of Contents chapters in this book.",
+                    face = Theme:small(11),
+                    fgcolor = Theme.ink_secondary,
+                },
+            })
+        else
+            local per_page = 4
+            local total_pages = math.max(1, math.ceil(#toc / per_page))
+            self.list_page = math.max(1, math.min(total_pages, self.list_page))
+            local s_idx = (self.list_page - 1) * per_page + 1
+            local e_idx = math.min(#toc, s_idx + per_page - 1)
+            for i = s_idx, e_idx do
+                local ch = toc[i]
+                local ch_page = ch.page or 1
+                table.insert(bottom_body, Components.Tapable:new{
+                    on_tap = function()
+                        UIManager:sendEvent(Event:new("GotoPage", ch_page))
+                        self:closeOverlay()
+                    end,
+                    HorizontalGroup:new{
+                        align = "center",
+                        LeftContainer:new{
+                            dimen = Geom:new{ w = math.floor(inner_w * 0.78), h = Theme:s(24) },
+                            TextWidget:new{
+                                text = ch.title or ("Chapter " .. tostring(i)),
+                                face = Theme:sans(12),
+                                fgcolor = Theme.ink,
+                                max_width = math.floor(inner_w * 0.76),
+                            },
+                        },
+                        RightContainer:new{
+                            dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.78), h = Theme:s(24) },
+                            TextWidget:new{
+                                text = "p. " .. tostring(ch_page),
+                                face = Theme:small(11),
+                                fgcolor = Theme.ink_secondary,
+                            },
+                        },
+                    },
+                })
+            end
+            if total_pages > 1 then
+                table.insert(bottom_body, VerticalSpan:new{ width = Theme:s(6) })
+                table.insert(bottom_body, HorizontalGroup:new{
+                    align = "center",
+                    Components.PillBadge{
+                        text = "< Prev",
+                        muted = (self.list_page <= 1),
+                        font_size = 10,
+                        pad_v = 2,
+                        pad_h = 8,
+                        on_tap = function()
+                            if self.list_page > 1 then
+                                self.list_page = self.list_page - 1
+                                self:buildUI()
+                                Refresh:ui(self, self.bottom_bar.dimen, self.plugin and self.plugin.settings)
+                            end
+                        end,
+                    },
+                    HorizontalSpan:new{ width = Theme:s(10) },
+                    TextWidget:new{
+                        text = string.format("%d / %d", self.list_page, total_pages),
+                        face = Theme:small(10),
+                        fgcolor = Theme.ink_secondary,
+                    },
+                    HorizontalSpan:new{ width = Theme:s(10) },
+                    Components.PillBadge{
+                        text = "Next >",
+                        muted = (self.list_page >= total_pages),
+                        font_size = 10,
+                        pad_v = 2,
+                        pad_h = 8,
+                        on_tap = function()
+                            if self.list_page < total_pages then
+                                self.list_page = self.list_page + 1
+                                self:buildUI()
+                                Refresh:ui(self, self.bottom_bar.dimen, self.plugin and self.plugin.settings)
+                            end
+                        end,
+                    },
+                })
+            end
+        end
+    elseif self.hud_tab == "marks" then
+        local marks = self:getBookmarks(info.filepath)
+        if #marks == 0 then
+            table.insert(bottom_body, CenterContainer:new{
+                dimen = Geom:new{ w = inner_w, h = Theme:s(64) },
+                TextWidget:new{
+                    text = "No bookmarks yet. Tap + Bookmark on Browse tab.",
+                    face = Theme:small(11),
+                    fgcolor = Theme.ink_secondary,
+                },
+            })
+        else
+            for i = 1, math.min(4, #marks) do
+                local pg = marks[i]
+                table.insert(bottom_body, HorizontalGroup:new{
+                    align = "center",
+                    LeftContainer:new{
+                        dimen = Geom:new{ w = math.floor(inner_w * 0.70), h = Theme:s(24) },
+                        Components.Tapable:new{
+                            on_tap = function()
+                                UIManager:sendEvent(Event:new("GotoPage", pg))
+                                self:closeOverlay()
+                            end,
+                            TextWidget:new{
+                                text = string.format("Bookmark at Page %d", pg),
+                                face = Theme:sansBold(12),
+                                fgcolor = Theme.ink,
+                            },
+                        },
+                    },
+                    RightContainer:new{
+                        dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.70), h = Theme:s(24) },
+                        Components.PillBadge{
+                            text = "Remove",
+                            font_size = 10,
+                            pad_v = 2,
+                            pad_h = 8,
+                            on_tap = function()
+                                self:toggleBookmark(info.filepath, pg)
+                                self:buildUI()
+                                Refresh:fast(self, self.bottom_bar.dimen)
+                            end,
+                        },
+                    },
+                })
+            end
+        end
+    elseif self.hud_tab == "info" or self.hud_tab == "endbook" then
+        local is_end = (self.hud_tab == "endbook")
+        table.insert(bottom_body, TextWidget:new{
+            text = is_end and "Book Finished!" or info.title,
+            face = Theme:serifBold(15),
+            fgcolor = Theme.ink,
+            max_width = inner_w,
+        })
+        table.insert(bottom_body, VerticalSpan:new{ width = Theme:s(4) })
+        table.insert(bottom_body, TextWidget:new{
+            text = is_end
+                and string.format("Completed %d pages of %s.", info.total, info.title)
+                or string.format("%s · Page %d of %d (%d%%)", info.authors ~= "" and info.authors or "Reader", info.page, info.total, info.pct),
+            face = Theme:small(11),
+            fgcolor = Theme.ink_secondary,
+            max_width = inner_w,
+        })
+        table.insert(bottom_body, VerticalSpan:new{ width = Theme:s(10) })
+        table.insert(bottom_body, HorizontalGroup:new{
+            align = "center",
+            Components.PillBadge{
+                text = is_end and "Return to Library" or "Mark Finished",
+                filled = true,
+                font_size = 11,
+                pad_v = 4,
+                pad_h = 12,
+                on_tap = function()
+                    if is_end then
+                        self:closeOverlay()
+                        if self.plugin and self.plugin.returnFromReader then
+                            self.plugin:returnFromReader()
+                        end
+                    else
+                        local Data = require("core/data")
+                        Data:setBookStatus(info.filepath, "complete", 1.0)
+                        self.hud_tab = "endbook"
+                        self:buildUI()
+                        Refresh:ui(self, self.bottom_bar.dimen, self.plugin and self.plugin.settings)
+                    end
+                end,
             },
-        },
-        RightContainer:new{
-            dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.52), h = Theme:s(26) },
-            font_row,
-        },
-    }
+            HorizontalSpan:new{ width = Theme:s(8) },
+            Components.PillBadge{
+                text = "Keep Reading",
+                font_size = 11,
+                pad_v = 4,
+                pad_h = 12,
+                on_tap = function()
+                    self:closeOverlay()
+                end,
+            },
+        })
+    else
+        -- "browse" tab
+        local cur_font = (self.plugin and self.plugin.settings and self.plugin.settings.reader_font_family == "sans") and "Sans" or "Serif"
+        local marked = self:hasBookmark(info.filepath, info.page)
+        local font_row = HorizontalGroup:new{
+            align = "center",
+            Components.PillBadge{
+                text = marked and "* Marked" or "+ Mark",
+                filled = marked,
+                font_size = 10,
+                pad_v = 3,
+                pad_h = 8,
+                on_tap = function()
+                    self:toggleBookmark(info.filepath, info.page)
+                    self:buildUI()
+                    Refresh:fast(self, self.bottom_bar.dimen)
+                end,
+            },
+            HorizontalSpan:new{ width = Theme:s(5) },
+            Components.PillBadge{
+                text = cur_font,
+                font_size = 10,
+                pad_v = 3,
+                pad_h = 8,
+                on_tap = function()
+                    if self.plugin then
+                        local next_f = (cur_font == "Serif") and "sans" or "serif"
+                        self.plugin:setSetting("reader_font_family", next_f)
+                        UIManager:sendEvent(Event:new("SetFont", next_f == "serif" and "Noto Serif" or "Noto Sans"))
+                    end
+                    self:buildUI()
+                    Refresh:ui(self, self.bottom_bar.dimen, self.plugin and self.plugin.settings)
+                end,
+            },
+            HorizontalSpan:new{ width = Theme:s(5) },
+            Components.PillBadge{
+                text = "A-",
+                font_size = 11,
+                pad_v = 3,
+                pad_h = 9,
+                on_tap = function()
+                    UIManager:sendEvent(Event:new("DecreaseFontSize", 1))
+                    Refresh:ui(self, nil, self.plugin and self.plugin.settings)
+                end,
+            },
+            HorizontalSpan:new{ width = Theme:s(5) },
+            Components.PillBadge{
+                text = "A+",
+                font_size = 11,
+                pad_v = 3,
+                pad_h = 9,
+                on_tap = function()
+                    UIManager:sendEvent(Event:new("IncreaseFontSize", 1))
+                    Refresh:ui(self, nil, self.plugin and self.plugin.settings)
+                end,
+            },
+        }
 
-    local scrubber = Components.StepSlider{
-        label = "Jump to Position",
-        width = inner_w,
-        value_pct = info.pct,
-        readout = string.format("%d%%", info.pct),
-        on_change = function(target_pct)
-            local target_page = math.max(1, math.floor((target_pct / 100) * info.total + 0.5))
-            UIManager:sendEvent(Event:new("GotoPercent", target_pct))
-            UIManager:sendEvent(Event:new("GotoPage", target_page))
-            self:buildUI()
-            Refresh:fast(self, self.bottom_bar.dimen)
-        end,
-    }
+        local bottom_header = HorizontalGroup:new{
+            align = "center",
+            LeftContainer:new{
+                dimen = Geom:new{ w = math.floor(inner_w * 0.42), h = Theme:s(26) },
+                TextWidget:new{
+                    text = string.format("p. %d / %d (%d%%)", info.page, info.total, info.pct),
+                    face = Theme:sansBold(12),
+                    fgcolor = Theme.ink,
+                },
+            },
+            RightContainer:new{
+                dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.42), h = Theme:s(26) },
+                font_row,
+            },
+        }
+
+        local scrubber = Components.StepSlider{
+            label = "Jump to Position",
+            width = inner_w,
+            value_pct = info.pct,
+            readout = string.format("%d%%", info.pct),
+            on_change = function(target_pct)
+                local target_page = math.max(1, math.floor((target_pct / 100) * info.total + 0.5))
+                UIManager:sendEvent(Event:new("GotoPercent", target_pct))
+                UIManager:sendEvent(Event:new("GotoPage", target_page))
+                self:buildUI()
+                Refresh:fast(self, self.bottom_bar.dimen)
+            end,
+        }
+
+        table.insert(bottom_body, bottom_header)
+        table.insert(bottom_body, VerticalSpan:new{ width = Theme:s(8) })
+        table.insert(bottom_body, scrubber)
+    end
 
     self.bottom_bar = FrameContainer:new{
         radius = Theme:s(12),
@@ -216,15 +515,10 @@ function ReaderOverlay:buildUI()
         color = Theme.ink,
         background = Theme.paper,
         padding = Theme:s(12),
-        VerticalGroup:new{
-            align = "left",
-            bottom_header,
-            VerticalSpan:new{ width = Theme:s(10) },
-            scrubber,
-        },
+        bottom_body,
     }
 
-    local middle_h = math.max(Theme:s(40), sh - Theme:s(220))
+    local middle_h = math.max(Theme:s(40), sh - Theme:s(250))
     self[1] = FrameContainer:new{
         bordersize = 0,
         padding = 0,

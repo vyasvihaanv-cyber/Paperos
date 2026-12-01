@@ -228,12 +228,16 @@ local Screen = {
     toggleNightMode = function() end,
 }
 
+local mock_bt_on = false
 local Device = {
     screen = Screen,
     home_dir = "/books",
     getPowerDevice = function() return powerd end,
     hasFrontlight = function() return true end,
     hasNaturalLight = function() return mock_has_natural_light end,
+    hasBluetooth = function() return true end,
+    isBluetoothEnabled = function() return mock_bt_on end,
+    setBluetooth = function(_, v) mock_bt_on = v end,
 }
 
 local UIManager = {
@@ -391,8 +395,13 @@ local mods = {
     ["ui/widget/infomessage"] = InfoMessage,
     ["docsettings"] = {
         open = function(_, path)
-            local data = mock_books[path] or {}
-            return { readSetting = function(_, k) return data[k] end }
+            mock_books[path] = mock_books[path] or {}
+            local data = mock_books[path]
+            return {
+                readSetting = function(_, k) return data[k] end,
+                saveSetting = function(_, k, v) data[k] = v end,
+                flush = function() end,
+            }
         end,
     },
     ["document/documentregistry"] = {
@@ -571,7 +580,7 @@ function M.run(plugin_root)
     local m = Refresh:ui(plugin.shell, plugin.shell.dimen, plugin.settings)
     assert(m == "flashui", "Refresh governor should emit flashui on 12th transition")
 
-    -- 4. Test SettingsView & all subviews ("appearance", "device", "koreader", "general", "nav", "qc")
+    -- 4. Test SettingsView hiding Nav Bar, Back History Stack, and all ZenOS subviews
     assert(meta.fullname == "AeraOS", "OS fullname should be AeraOS")
     plugin.shell:switchTab("home")
     assert(has_text(plugin.shell[1], "AeraOS"), "HeaderBar should show AeraOS title")
@@ -589,35 +598,99 @@ function M.run(plugin_root)
     Hardware:setSleepWallpaper("random_image")
     assert(Hardware:getSleepWallpaper() == "random_image", "Sleep wallpaper setting mismatch")
     local props = Hardware:getDeviceProperties(plugin.settings)
-    assert(#props >= 10 and props[1].value:match("AeraOS"), "Device properties should include AeraOS info")
+    assert(#props >= 12 and props[1].value:match("AeraOS"), "Device properties should include AeraOS & battery drain info")
 
+    -- Verify Settings hides bottom nav bar & HeaderBar shows <- Back from history
     plugin.shell:switchTab("settings")
     plugin.shell:paintTo({}, 0, 0)
-    for _, sv in ipairs({ "appearance", "device", "koreader", "general", "nav", "qc" }) do
-        plugin.shell.settings_subview = sv
-        plugin.shell:rebuild()
+    assert(#plugin.shell[1][1] == 2, "Settings shell must hide bottom nav bar (header + body only)")
+    assert(has_text(plugin.shell[1][1][1], "<- Back"), "HeaderBar must show <- Back button when history exists")
+
+    for _, sv in ipairs({ "home_cfg", "library_cfg", "appearance", "focus_cfg", "device", "koreader", "nav", "qc" }) do
+        plugin.shell:openSettingsSubview(sv)
         plugin.shell:paintTo({}, 0, 0)
+        assert(#plugin.shell[1][1] == 2, "Settings subview must hide bottom nav bar")
     end
-    plugin.shell.settings_subview = nil
+    assert(plugin.shell:goBack() == true, "goBack from subview should succeed")
+    assert(plugin.shell.settings_subview == "nav", "goBack should restore previous subview")
+    while plugin.shell:goBack() do end
     plugin:setSetting("daily_goal_mins", 45)
     assert(plugin.settings.daily_goal_mins == 45, "Setting update failed")
 
-    -- 5. Test ReaderOverlay (verify NO Controls button inside book HUD + Serif/Sans toggle) & openBook
-    plugin:openBook("/books/book1.epub")
-    assert(opened_book_path == "/books/book1.epub", "openBook did not launch ReaderUI")
+    -- Test BookMenu (Favorite, TBR, Status) & Home presets / strip sources / grid density
+    Data:toggleFavorite("/books/book1.epub", plugin.settings)
+    Data:toggleTBR("/books/book2.epub", plugin.settings)
+    Data:setBookStatus("/books/book2.epub", "reading", 0.42)
+    assert(Data:isFavorite("/books/book1.epub", plugin.settings) == true, "Favorite toggle failed")
+    assert(Data:isTBR("/books/book2.epub", plugin.settings) == true, "TBR toggle failed")
+
+    local bm = plugin:showBookMenu(Data:getBookMetadata("/books/book1.epub"))
+    assert(bm ~= nil, "BookMenu should open when not locked down")
+    bm:paintTo({}, 0, 0)
+    bm:closeMenu()
+
+    for _, hp in ipairs({ "balanced", "minimal", "focus", "editorial" }) do
+        plugin:setSetting("home_preset", hp)
+        plugin.shell:switchTab("home")
+        plugin.shell:paintTo({}, 0, 0)
+    end
+    plugin:setSetting("home_preset", "balanced")
+    plugin:setSetting("strip_source", "favorites")
+    plugin.shell:rebuild()
+    plugin.shell:paintTo({}, 0, 0)
+
+    plugin.shell:switchTab("library")
+    for _, gp in ipairs({ "2x2", "3x2", "3x3" }) do
+        plugin:setSetting("grid_preset", gp)
+        plugin.shell:rebuild()
+        plugin.shell:paintTo({}, 0, 0)
+    end
+    plugin.shell.library_state.filter = "favorites"
+    plugin.shell:rebuild()
+    plugin.shell:paintTo({}, 0, 0)
+    plugin.shell.library_state.filter = "all"
+
+    -- Test Bluetooth, Incognito, Lockdown, and Lighting Schedules
+    Actions:execute("bluetooth", { plugin = plugin, shell = plugin.shell })
+    assert(Hardware:isBluetoothOn() == true, "Bluetooth toggle failed")
+    Actions:execute("incognito", { plugin = plugin, shell = plugin.shell })
+    assert(plugin.settings.incognito_mode == true, "Incognito toggle failed")
+    plugin:setSetting("lighting_schedule", "night_sync")
+    Hardware:applyLightingSchedule("night_sync")
+
+    -- 5. Test ReaderOverlay Page Browser tabs, Bookmarks, and returnFromReader to Library subfolder
+    plugin.shell:enterLibraryFolder("/books/scifi")
+    plugin:openBook("/books/scifi/book8.epub")
+    assert(opened_book_path == "/books/scifi/book8.epub", "openBook did not launch ReaderUI")
     assert(plugin.shell == nil, "AeraOS shell should close when opening a book")
+    plugin:returnFromReader()
+    assert(plugin.shell ~= nil and plugin.shell.active_tab == "library", "returnFromReader should restore Library tab")
+    assert(plugin.shell.library_state.current_dir == "/books/scifi", "returnFromReader should restore exact subfolder")
+    plugin:closeHome()
 
     local reader_plugin = PaperOS:new{
         ui = {
             menu = { registerToMainMenu = function() end },
-            document = { getPageCount = function() return 400 end, getProps = function() return { title = "Dune" } end },
+            document = {
+                file = "/books/book1.epub",
+                getPageCount = function() return 400 end,
+                getProps = function() return { title = "Dune", authors = "Frank Herbert" } end,
+                getToc = function() return { { title = "Book I: Dune", page = 1 }, { title = "Book II: Muad'Dib", page = 180 } } end,
+            },
             getCurrentPage = function() return 160 end,
         },
     }
     local overlay = reader_plugin:showReaderOverlay()
     overlay:paintTo({}, 0, 0)
     assert(not has_text(overlay[1], "Controls"), "ReaderOverlay must NOT show Controls button inside book")
-    assert(has_text(overlay[1], "Serif") or has_text(overlay[1], "Sans"), "ReaderOverlay should have Serif/Sans font toggle")
+    assert(has_text(overlay[1], "<- Back"), "ReaderOverlay should show <- Back button")
+    assert(has_text(overlay[1], "TOC"), "ReaderOverlay should include Page Browser TOC tab")
+    overlay:toggleBookmark("/books/book1.epub", 160)
+    for _, htab in ipairs({ "toc", "marks", "info", "endbook", "browse" }) do
+        overlay.hud_tab = htab
+        overlay:buildUI()
+        overlay:paintTo({}, 0, 0)
+    end
     local ov_taps = find_tapables(overlay[1])
     assert(#ov_taps >= 12, "ReaderOverlay should have interactive scrubber & font controls")
     overlay:closeOverlay()

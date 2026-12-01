@@ -454,11 +454,22 @@ function Components.HeaderBar(opts)
     local bat = Hardware:getBattery()
     local fl = Hardware:getFrontlight()
     local wifi_on = Hardware:isWifiOn()
+    local bt_on = Hardware:isBluetoothOn()
+    local settings = opts.settings or {}
 
     local clock_str = os.date("%H:%M")
     local status_parts = {}
+    if settings.incognito_mode then
+        table.insert(status_parts, "Incognito")
+    end
+    if settings.lockdown_mode then
+        table.insert(status_parts, "Lockdown")
+    end
     if wifi_on then
         table.insert(status_parts, "Wi-Fi")
+    end
+    if bt_on then
+        table.insert(status_parts, "BT")
     end
     if fl.supported and fl.on then
         table.insert(status_parts, string.format("Light %d%%", fl.pct))
@@ -467,20 +478,33 @@ function Components.HeaderBar(opts)
     table.insert(status_parts, clock_str)
     local status_text = table.concat(status_parts, "  ·  ")
 
-    local left_w = math.floor(w * 0.40)
+    local left_w = opts.show_back and math.floor(w * 0.52) or math.floor(w * 0.40)
     local right_w = w - left_w
+
+    local left_row = HorizontalGroup:new{
+        align = "center",
+        HorizontalSpan:new{ width = Theme:s(12) },
+    }
+    if opts.show_back and opts.on_back then
+        table.insert(left_row, Components.PillBadge{
+            text = "<- Back",
+            font_size = 11,
+            pad_v = 3,
+            pad_h = 9,
+            on_tap = opts.on_back,
+        })
+        table.insert(left_row, HorizontalSpan:new{ width = Theme:s(8) })
+    end
+    table.insert(left_row, TextWidget:new{
+        text = opts.title or "AeraOS",
+        face = Theme:sansBold(15),
+        fgcolor = Theme.ink,
+        max_width = left_w - (opts.show_back and Theme:s(92) or Theme:s(24)),
+    })
 
     local title_w = LeftContainer:new{
         dimen = Geom:new{ w = left_w, h = h - Theme:s(2) },
-        HorizontalGroup:new{
-            HorizontalSpan:new{ width = Theme:s(16) },
-            TextWidget:new{
-                text = opts.title or "AeraOS",
-                face = Theme:sansBold(15),
-                fgcolor = Theme.ink,
-                max_width = left_w - Theme:s(24),
-            },
-        },
+        left_row,
     }
 
     local right_w_box = RightContainer:new{
@@ -490,9 +514,9 @@ function Components.HeaderBar(opts)
                 text = status_text,
                 face = Theme:small(11),
                 fgcolor = Theme.ink_secondary,
-                max_width = right_w - Theme:s(20),
+                max_width = right_w - Theme:s(18),
             },
-            HorizontalSpan:new{ width = Theme:s(16) },
+            HorizontalSpan:new{ width = Theme:s(12) },
         },
     }
 

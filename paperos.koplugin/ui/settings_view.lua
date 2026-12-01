@@ -26,6 +26,13 @@ local WALLPAPERS = { "none", "dots", "grid", "waves" }
 local WALLPAPER_LABELS = { none = "Pure Paper", dots = "Dot Matrix", grid = "Notebook Grid", waves = "Ink Waves" }
 local SLEEP_WALLPAPERS = { "cover", "random_image", "message", "disable" }
 local SLEEP_LABELS = { cover = "Book Cover", random_image = "Custom Image", message = "Sleep Message", disable = "Off" }
+local HOME_PRESETS = { "balanced", "minimal", "focus", "editorial" }
+local HOME_PRESET_LABELS = { balanced = "Balanced", minimal = "Minimal", focus = "Focus", editorial = "Editorial" }
+local STRIP_SOURCES = { "recent", "favorites", "tbr", "reading", "finished" }
+local STRIP_LABELS = { recent = "Recent", favorites = "Favorites", tbr = "To Be Read", reading = "Reading", finished = "Finished" }
+local GRID_PRESETS = { "2x2", "3x2", "3x3" }
+local SCHEDULES = { "off", "night_sync", "evening" }
+local SCHEDULE_LABELS = { off = "Off", night_sync = "Night Sync", evening = "Evening (20:00)" }
 
 local function next_in_cycle(list, current)
     for i, val in ipairs(list) do
@@ -68,40 +75,6 @@ local function build_ordered_catalog(active_ids, catalog)
         end
     end
     return ordered
-end
-
-local function subview_header(shell, inner_w, title, right_widget)
-    local header_h = Theme:s(34)
-    return HorizontalGroup:new{
-        align = "center",
-        LeftContainer:new{
-            dimen = Geom:new{ w = math.floor(inner_w * 0.25), h = header_h },
-            Components.PillBadge{
-                text = "<- Back",
-                font_size = 11,
-                pad_v = 3,
-                pad_h = 9,
-                on_tap = function()
-                    shell.settings_subview = nil
-                    shell.customizer_page = 1
-                    shell:rebuild()
-                end,
-            },
-        },
-        CenterContainer:new{
-            dimen = Geom:new{ w = math.floor(inner_w * 0.50), h = header_h },
-            TextWidget:new{
-                text = title,
-                face = Theme:sansBold(14),
-                fgcolor = Theme.ink,
-                max_width = math.floor(inner_w * 0.48),
-            },
-        },
-        RightContainer:new{
-            dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.75), h = header_h },
-            right_widget or HorizontalSpan:new{ width = Theme:s(1) },
-        },
-    }
 end
 
 local function make_setting_row(row_inner_w, title, subtitle, pill_text, is_filled, on_tap, subtle_pill)
@@ -148,6 +121,248 @@ local function make_setting_row(row_inner_w, title, subtitle, pill_text, is_fill
                     },
                 },
             },
+        },
+    }
+end
+
+local function subview_toolbar(inner_w, subtitle, right_widget)
+    local h = Theme:s(28)
+    return HorizontalGroup:new{
+        align = "center",
+        LeftContainer:new{
+            dimen = Geom:new{ w = math.floor(inner_w * 0.72), h = h },
+            TextWidget:new{
+                text = subtitle,
+                face = Theme:small(11),
+                fgcolor = Theme.ink_secondary,
+                max_width = math.floor(inner_w * 0.70),
+            },
+        },
+        RightContainer:new{
+            dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.72), h = h },
+            right_widget or HorizontalSpan:new{ width = Theme:s(1) },
+        },
+    }
+end
+
+local function build_home_cfg_subview(shell, content_w)
+    local plugin = shell.plugin
+    local settings = plugin.settings
+    local pad_x = Theme:s(16)
+    local inner_w = content_w - pad_x * 2
+    local row_inner_w = inner_w - Theme:s(24)
+
+    local function divider()
+        return LineWidget:new{
+            dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) },
+            background = Theme.border_light,
+        }
+    end
+
+    local card = Components.CardFrame{
+        padding = 0,
+        child = VerticalGroup:new{
+            align = "left",
+            make_setting_row(
+                row_inner_w,
+                "Home Layout Preset",
+                "Balanced, Minimal, Focus, or Editorial",
+                HOME_PRESET_LABELS[settings.home_preset or "balanced"] or "Balanced",
+                true,
+                function()
+                    local next_p = next_in_cycle(HOME_PRESETS, settings.home_preset or "balanced")
+                    plugin:setSetting("home_preset", next_p)
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Date & Time Greeting",
+                "Show current date and greeting header",
+                settings.show_datetime ~= false and "ON" or "OFF",
+                settings.show_datetime ~= false,
+                function()
+                    plugin:toggleSetting("show_datetime")
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Daily Reading Goal Bar",
+                "Progress bar & target minutes on Home",
+                string.format("%s (%dm)", settings.show_goal ~= false and "ON" or "OFF", settings.daily_goal_mins or 30),
+                settings.show_goal ~= false,
+                function()
+                    plugin:toggleSetting("show_goal")
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Show 7-Day Stats Strip",
+                "Streak, today minutes, finished & sparkline",
+                settings.show_stats ~= false and "ON" or "OFF",
+                settings.show_stats ~= false,
+                function()
+                    plugin:toggleSetting("show_stats")
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Show Book Strip",
+                "Row of book covers on Home dashboard",
+                settings.show_strip ~= false and "ON" or "OFF",
+                settings.show_strip ~= false,
+                function()
+                    plugin:toggleSetting("show_strip")
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Book Strip Source",
+                "Filter books displayed in Home strip",
+                STRIP_LABELS[settings.strip_source or "recent"] or "Recent",
+                false,
+                function()
+                    local next_s = next_in_cycle(STRIP_SOURCES, settings.strip_source or "recent")
+                    plugin:setSetting("strip_source", next_s)
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Show Daily Quote",
+                "Display tap-to-cycle literary quote on Home",
+                settings.show_quote ~= false and "ON" or "OFF",
+                settings.show_quote ~= false,
+                function()
+                    plugin:toggleSetting("show_quote")
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+        },
+    }
+
+    return FrameContainer:new{
+        bordersize = 0,
+        padding_top = Theme:s(8),
+        padding_left = pad_x,
+        padding_right = pad_x,
+        padding_bottom = Theme:s(6),
+        background = Theme.paper,
+        VerticalGroup:new{
+            align = "left",
+            subview_toolbar(inner_w, "Choose Home widgets and layout preset"),
+            VerticalSpan:new{ width = Theme:s(6) },
+            card,
+        },
+    }
+end
+
+local function build_library_cfg_subview(shell, content_w)
+    local plugin = shell.plugin
+    local settings = plugin.settings
+    local pad_x = Theme:s(16)
+    local inner_w = content_w - pad_x * 2
+    local row_inner_w = inner_w - Theme:s(24)
+
+    local function divider()
+        return LineWidget:new{
+            dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) },
+            background = Theme.border_light,
+        }
+    end
+
+    local card = Components.CardFrame{
+        padding = 0,
+        child = VerticalGroup:new{
+            align = "left",
+            make_setting_row(
+                row_inner_w,
+                "Default Library View",
+                "Choose rounded cover Grid or compact List",
+                (settings.default_library_view == "list") and "List" or "Grid",
+                false,
+                function()
+                    local next_v = (settings.default_library_view == "list") and "grid" or "list"
+                    plugin:setSetting("default_library_view", next_v)
+                    shell.library_state.view_mode = next_v
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Grid Density",
+                "Number of book covers per Library page",
+                settings.lockdown_mode and "2x2 (Lock)" or (settings.grid_preset or "3x2"),
+                false,
+                function()
+                    local next_g = next_in_cycle(GRID_PRESETS, settings.grid_preset or "3x2")
+                    plugin:setSetting("grid_preset", next_g)
+                    shell.library_state.page = 1
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Book Cover Image Fit",
+                "Fit whole cover inside frame or Fill & crop",
+                (settings.cover_fit == "fill") and "Fill" or "Fit",
+                (settings.cover_fit == "fill"),
+                function()
+                    local next_fit = (settings.cover_fit == "fill") and "fit" or "fill"
+                    plugin:setSetting("cover_fit", next_fit)
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Zen Lock Library Root",
+                "Prevent navigating above your books folder",
+                settings.zen_lock_root and "LOCKED" or "OPEN",
+                settings.zen_lock_root,
+                function()
+                    plugin:toggleSetting("zen_lock_root")
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+        },
+    }
+
+    return FrameContainer:new{
+        bordersize = 0,
+        padding_top = Theme:s(8),
+        padding_left = pad_x,
+        padding_right = pad_x,
+        padding_bottom = Theme:s(6),
+        background = Theme.paper,
+        VerticalGroup:new{
+            align = "left",
+            subview_toolbar(inner_w, "Hold any book in Library for status, Favorite & TBR"),
+            VerticalSpan:new{ width = Theme:s(6) },
+            card,
         },
     }
 end
@@ -224,16 +439,84 @@ local function build_appearance_subview(shell, content_w)
                     Refresh:fast(shell, shell.dimen)
                 end
             ),
+        },
+    }
+
+    return FrameContainer:new{
+        bordersize = 0,
+        padding_top = Theme:s(8),
+        padding_left = pad_x,
+        padding_right = pad_x,
+        padding_bottom = Theme:s(6),
+        background = Theme.paper,
+        VerticalGroup:new{
+            align = "left",
+            subview_toolbar(inner_w, "Customize AeraOS fonts and monochrome wallpapers"),
+            VerticalSpan:new{ width = Theme:s(6) },
+            card,
+        },
+    }
+end
+
+local function build_focus_cfg_subview(shell, content_w)
+    local plugin = shell.plugin
+    local settings = plugin.settings
+    local pad_x = Theme:s(16)
+    local inner_w = content_w - pad_x * 2
+    local row_inner_w = inner_w - Theme:s(24)
+
+    local function divider()
+        return LineWidget:new{
+            dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) },
+            background = Theme.border_light,
+        }
+    end
+
+    local flash_label = (settings.flash_every_n == 0)
+        and "Manual"
+        or string.format("Every %d", settings.flash_every_n or 12)
+
+    local card = Components.CardFrame{
+        padding = 0,
+        child = VerticalGroup:new{
+            align = "left",
+            make_setting_row(
+                row_inner_w,
+                "Incognito Mode",
+                "Pause reading history & stats tracking",
+                settings.incognito_mode and "ON" or "OFF",
+                settings.incognito_mode,
+                function()
+                    plugin:toggleSetting("incognito_mode")
+                    shell:rebuild()
+                end
+            ),
             divider(),
             make_setting_row(
                 row_inner_w,
-                "Book Cover Image Fit",
-                "Fit whole cover inside frame or Fill & crop",
-                (settings.cover_fit == "fill") and "Fill" or "Fit",
-                (settings.cover_fit == "fill"),
+                "Lockdown Mode",
+                "2x2 big grid, lock context menu & reader HUD",
+                settings.lockdown_mode and "LOCKED" or "OFF",
+                settings.lockdown_mode,
                 function()
-                    local next_fit = (settings.cover_fit == "fill") and "fit" or "fill"
-                    plugin:setSetting("cover_fit", next_fit)
+                    local locked = plugin:toggleSetting("lockdown_mode")
+                    if locked then
+                        plugin:setSetting("zen_lock_root", true)
+                    end
+                    shell:rebuild()
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Lighting Schedule",
+                "Sync frontlight/warmth with Night Mode or time",
+                SCHEDULE_LABELS[settings.lighting_schedule or "off"] or "Off",
+                (settings.lighting_schedule ~= nil and settings.lighting_schedule ~= "off"),
+                function()
+                    local next_sc = next_in_cycle(SCHEDULES, settings.lighting_schedule or "off")
+                    plugin:setSetting("lighting_schedule", next_sc)
+                    Hardware:applyLightingSchedule(next_sc)
                     shell:rebuild(true)
                     Refresh:fast(shell, shell.dimen)
                 end
@@ -241,14 +524,53 @@ local function build_appearance_subview(shell, content_w)
             divider(),
             make_setting_row(
                 row_inner_w,
-                "Default Library View",
-                "Choose rounded cover Grid or compact List",
-                (settings.default_library_view == "list") and "List" or "Grid",
+                "Daily Reading Goal",
+                "Target daily minutes shown on Home",
+                string.format("%d min", settings.daily_goal_mins or 30),
+                true,
+                function()
+                    local next_val = next_in_cycle(GOAL_STEPS, settings.daily_goal_mins or 30)
+                    plugin:setSetting("daily_goal_mins", next_val)
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Launch AeraOS on Startup",
+                "Open AeraOS Home automatically instead of file list",
+                settings.launch_on_start and "ON" or "OFF",
+                settings.launch_on_start,
+                function()
+                    plugin:toggleSetting("launch_on_start")
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Minimalist Reader HUD",
+                "Swipe up or tap top-center inside a book",
+                settings.minimal_reader and "ON" or "OFF",
+                settings.minimal_reader,
+                function()
+                    plugin:toggleSetting("minimal_reader")
+                    shell:rebuild(true)
+                    Refresh:fast(shell, shell.dimen)
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Anti-Ghost Full Flash",
+                "Automatic full screen clear cadence",
+                flash_label,
                 false,
                 function()
-                    local next_v = (settings.default_library_view == "list") and "grid" or "list"
-                    plugin:setSetting("default_library_view", next_v)
-                    shell.library_state.view_mode = next_v
+                    local next_f = next_in_cycle(FLASH_STEPS, settings.flash_every_n or 12)
+                    plugin:setSetting("flash_every_n", next_f)
                     shell:rebuild(true)
                     Refresh:fast(shell, shell.dimen)
                 end
@@ -265,8 +587,8 @@ local function build_appearance_subview(shell, content_w)
         background = Theme.paper,
         VerticalGroup:new{
             align = "left",
-            subview_header(shell, inner_w, "Fonts & Wallpapers"),
-            VerticalSpan:new{ width = Theme:s(10) },
+            subview_toolbar(inner_w, "Focus modes, lighting schedules & system"),
+            VerticalSpan:new{ width = Theme:s(6) },
             card,
         },
     }
@@ -278,7 +600,7 @@ local function build_device_subview(shell, content_w, content_h)
     local inner_w = content_w - pad_x * 2
     local props = Hardware:getDeviceProperties(plugin.settings)
 
-    local header_h = Theme:s(34)
+    local header_h = Theme:s(28)
     local footer_h = Theme:s(36)
     local actions_h = Theme:s(38)
     local row_h = Theme:s(34)
@@ -291,7 +613,7 @@ local function build_device_subview(shell, content_w, content_h)
     local start_idx = (cur_page - 1) * per_page + 1
     local end_idx = math.min(#props, start_idx + per_page - 1)
     local row_inner_w = inner_w - Theme:s(24)
-    local left_w = math.floor(row_inner_w * 0.40)
+    local left_w = math.floor(row_inner_w * 0.38)
     local right_w = row_inner_w - left_w
 
     local list_group = VerticalGroup:new{ align = "left" }
@@ -403,10 +725,10 @@ local function build_device_subview(shell, content_w, content_h)
         },
     }
 
-    local header_right = Components.PillBadge{
+    local refresh_btn = Components.PillBadge{
         text = "Refresh",
         subtle = true,
-        font_size = 11,
+        font_size = 10,
         pad_v = 3,
         pad_h = 9,
         on_tap = function()
@@ -423,8 +745,8 @@ local function build_device_subview(shell, content_w, content_h)
         background = Theme.paper,
         VerticalGroup:new{
             align = "left",
-            subview_header(shell, inner_w, "Device Properties", header_right),
-            VerticalSpan:new{ width = Theme:s(8) },
+            subview_toolbar(inner_w, "Live hardware, battery drain & OS telemetry", refresh_btn),
+            VerticalSpan:new{ width = Theme:s(6) },
             Components.CardFrame{ padding = 0, child = list_group },
             VerticalSpan:new{ width = Theme:s(6) },
             pager,
@@ -443,7 +765,7 @@ local function build_koreader_builtins_subview(shell, content_w, content_h)
     local inner_w = content_w - pad_x * 2
     local items = Actions.KOREADER_BUILTINS
 
-    local header_h = Theme:s(34)
+    local header_h = Theme:s(28)
     local footer_h = Theme:s(36)
     local row_h = Theme:s(46)
     local avail_h = math.max(Theme:s(160), content_h - header_h - footer_h - Theme:s(28))
@@ -532,144 +854,11 @@ local function build_koreader_builtins_subview(shell, content_w, content_h)
         background = Theme.paper,
         VerticalGroup:new{
             align = "left",
-            subview_header(shell, inner_w, "KOReader Built-ins"),
-            VerticalSpan:new{ width = Theme:s(8) },
+            subview_toolbar(inner_w, "Launch built-in KOReader tools & system dialogs"),
+            VerticalSpan:new{ width = Theme:s(6) },
             Components.CardFrame{ padding = 0, child = list_group },
             VerticalSpan:new{ width = Theme:s(8) },
             pager,
-        },
-    }
-end
-
-local function build_general_subview(shell, content_w)
-    local plugin = shell.plugin
-    local settings = plugin.settings
-    local pad_x = Theme:s(16)
-    local inner_w = content_w - pad_x * 2
-    local row_inner_w = inner_w - Theme:s(24)
-
-    local function divider()
-        return LineWidget:new{
-            dimen = Geom:new{ w = inner_w - Theme:s(2), h = Theme:s(1) },
-            background = Theme.border_light,
-        }
-    end
-
-    local flash_label = (settings.flash_every_n == 0)
-        and "Manual"
-        or string.format("Every %d", settings.flash_every_n or 12)
-
-    local card = Components.CardFrame{
-        padding = 0,
-        child = VerticalGroup:new{
-            align = "left",
-            make_setting_row(
-                row_inner_w,
-                "Launch AeraOS on Startup",
-                "Open AeraOS Home automatically instead of file list",
-                settings.launch_on_start and "ON" or "OFF",
-                settings.launch_on_start,
-                function()
-                    plugin:toggleSetting("launch_on_start")
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Zen Lock Library Root",
-                "Prevent navigating above your books folder",
-                settings.zen_lock_root and "LOCKED" or "OPEN",
-                settings.zen_lock_root,
-                function()
-                    plugin:toggleSetting("zen_lock_root")
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Minimalist Reader Overlay",
-                "Clean top/bottom HUD when tapping while reading",
-                settings.minimal_reader and "ON" or "OFF",
-                settings.minimal_reader,
-                function()
-                    plugin:toggleSetting("minimal_reader")
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Daily Reading Goal",
-                "Target daily reading minutes on Home Dashboard",
-                string.format("%d min", settings.daily_goal_mins or 30),
-                true,
-                function()
-                    local next_val = next_in_cycle(GOAL_STEPS, settings.daily_goal_mins or 30)
-                    plugin:setSetting("daily_goal_mins", next_val)
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Show Daily Quote",
-                "Display tap-to-cycle literary quote on Home",
-                settings.show_quote ~= false and "ON" or "OFF",
-                settings.show_quote ~= false,
-                function()
-                    plugin:toggleSetting("show_quote")
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Show 7-Day Stats Strip",
-                "Display streak & weekly reading sparkline on Home",
-                settings.show_stats ~= false and "ON" or "OFF",
-                settings.show_stats ~= false,
-                function()
-                    plugin:toggleSetting("show_stats")
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "Anti-Ghost Full Flash",
-                "Automatic full screen clear cadence",
-                flash_label,
-                false,
-                function()
-                    local next_f = next_in_cycle(FLASH_STEPS, settings.flash_every_n or 12)
-                    plugin:setSetting("flash_every_n", next_f)
-                    shell:rebuild(true)
-                    Refresh:fast(shell, shell.dimen)
-                end
-            ),
-        },
-    }
-
-    return FrameContainer:new{
-        bordersize = 0,
-        padding_top = Theme:s(8),
-        padding_left = pad_x,
-        padding_right = pad_x,
-        padding_bottom = Theme:s(6),
-        background = Theme.paper,
-        VerticalGroup:new{
-            align = "left",
-            subview_header(shell, inner_w, "General & E-Ink"),
-            VerticalSpan:new{ width = Theme:s(10) },
-            card,
         },
     }
 end
@@ -687,7 +876,7 @@ local function build_customizer_subview(shell, content_w, content_h, mode)
     local reset_btn = Components.PillBadge{
         text = "Reset",
         subtle = true,
-        font_size = 11,
+        font_size = 10,
         pad_v = 3,
         pad_h = 9,
         on_tap = function()
@@ -701,8 +890,12 @@ local function build_customizer_subview(shell, content_w, content_h, mode)
         end,
     }
 
-    local top_bar = subview_header(shell, inner_w, is_nav and "Customize Nav Bar" or "Customize Quick Controls", reset_btn)
-    local header_h = Theme:s(34)
+    local top_bar = subview_toolbar(
+        inner_w,
+        is_nav and "Toggle, reorder & add .koplugin items to Nav Bar" or "Toggle, reorder tiles, sliders & .koplugin actions",
+        reset_btn
+    )
+    local header_h = Theme:s(28)
 
     local extra_top = VerticalGroup:new{ align = "left" }
     local extra_h = 0
@@ -922,7 +1115,7 @@ local function build_customizer_subview(shell, content_w, content_h, mode)
             align = "left",
             top_bar,
             extra_top,
-            VerticalSpan:new{ width = Theme:s(8) },
+            VerticalSpan:new{ width = Theme:s(6) },
             Components.CardFrame{
                 padding = 0,
                 child = list_group,
@@ -936,14 +1129,18 @@ end
 function SettingsView.build(shell, content_w, content_h)
     if shell.settings_subview == "nav" or shell.settings_subview == "qc" then
         return build_customizer_subview(shell, content_w, content_h, shell.settings_subview)
+    elseif shell.settings_subview == "home_cfg" then
+        return build_home_cfg_subview(shell, content_w)
+    elseif shell.settings_subview == "library_cfg" then
+        return build_library_cfg_subview(shell, content_w)
     elseif shell.settings_subview == "appearance" then
         return build_appearance_subview(shell, content_w)
+    elseif shell.settings_subview == "focus_cfg" or shell.settings_subview == "general" then
+        return build_focus_cfg_subview(shell, content_w)
     elseif shell.settings_subview == "device" then
         return build_device_subview(shell, content_w, content_h)
     elseif shell.settings_subview == "koreader" then
         return build_koreader_builtins_subview(shell, content_w, content_h)
-    elseif shell.settings_subview == "general" then
-        return build_general_subview(shell, content_w)
     end
 
     local plugin = shell.plugin
@@ -951,14 +1148,6 @@ function SettingsView.build(shell, content_w, content_h)
     local pad_x = Theme:s(16)
     local inner_w = content_w - pad_x * 2
     local row_inner_w = inner_w - Theme:s(24)
-
-    local function section_label(text)
-        return TextWidget:new{
-            text = text,
-            face = Theme:small(10),
-            fgcolor = Theme.ink_muted,
-        }
-    end
 
     local function divider()
         return LineWidget:new{
@@ -970,11 +1159,33 @@ function SettingsView.build(shell, content_w, content_h)
     local nav_count = type(settings.nav_items) == "table" and #settings.nav_items or 4
     local qc_count = type(settings.qc_tiles) == "table" and #settings.qc_tiles or 6
 
-    -- Clean zero-scroll Settings Hub
+    -- Clean zero-scroll Settings Hub (Nav bar is hidden on Settings; use top <- Back)
     local menus_card = Components.CardFrame{
         padding = 0,
         child = VerticalGroup:new{
             align = "left",
+            make_setting_row(
+                row_inner_w,
+                "Home & Widgets",
+                string.format("Preset: %s · Strip: %s", HOME_PRESET_LABELS[settings.home_preset or "balanced"] or "Balanced", STRIP_LABELS[settings.strip_source or "recent"] or "Recent"),
+                "Open >",
+                false,
+                function()
+                    shell:openSettingsSubview("home_cfg")
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "Library & Covers",
+                string.format("%s · %s · Cover %s", (settings.default_library_view == "list") and "List" or "Grid", settings.grid_preset or "3x2", (settings.cover_fit == "fill") and "Fill" or "Fit"),
+                "Open >",
+                false,
+                function()
+                    shell:openSettingsSubview("library_cfg")
+                end
+            ),
+            divider(),
             make_setting_row(
                 row_inner_w,
                 "Appearance: Fonts & Wallpapers",
@@ -982,34 +1193,18 @@ function SettingsView.build(shell, content_w, content_h)
                 "Open >",
                 false,
                 function()
-                    shell.settings_subview = "appearance"
-                    shell:rebuild()
+                    shell:openSettingsSubview("appearance")
                 end
             ),
             divider(),
             make_setting_row(
                 row_inner_w,
-                "Device Properties",
-                "Hardware model, screen DPI, battery & capabilities",
-                "Inspect >",
-                false,
+                "Focus Modes & Schedules",
+                "Incognito, Lockdown, lighting schedules & startup",
+                (settings.incognito_mode or settings.lockdown_mode) and "Active >" or "Open >",
+                (settings.incognito_mode or settings.lockdown_mode),
                 function()
-                    shell.settings_subview = "device"
-                    shell.customizer_page = 1
-                    shell:rebuild()
-                end
-            ),
-            divider(),
-            make_setting_row(
-                row_inner_w,
-                "KOReader Built-in Options",
-                "History, Collections, OPDS, Calibre, Stats & Menu",
-                "14 tools >",
-                false,
-                function()
-                    shell.settings_subview = "koreader"
-                    shell.customizer_page = 1
-                    shell:rebuild()
+                    shell:openSettingsSubview("focus_cfg")
                 end
             ),
             divider(),
@@ -1020,9 +1215,7 @@ function SettingsView.build(shell, content_w, content_h)
                 string.format("%d items >", nav_count),
                 false,
                 function()
-                    shell.settings_subview = "nav"
-                    shell.customizer_page = 1
-                    shell:rebuild()
+                    shell:openSettingsSubview("nav")
                 end
             ),
             divider(),
@@ -1033,21 +1226,29 @@ function SettingsView.build(shell, content_w, content_h)
                 string.format("%d tiles >", qc_count),
                 false,
                 function()
-                    shell.settings_subview = "qc"
-                    shell.customizer_page = 1
-                    shell:rebuild()
+                    shell:openSettingsSubview("qc")
                 end
             ),
             divider(),
             make_setting_row(
                 row_inner_w,
-                "General & E-Ink Preferences",
-                "Startup, Zen Lock, reading goal & flash cadence",
-                "Configure >",
+                "Device Properties",
+                "Hardware model, DPI, battery drain & capabilities",
+                "Inspect >",
                 false,
                 function()
-                    shell.settings_subview = "general"
-                    shell:rebuild()
+                    shell:openSettingsSubview("device")
+                end
+            ),
+            divider(),
+            make_setting_row(
+                row_inner_w,
+                "KOReader Built-in Options",
+                "History, Collections, OPDS, Calibre, Stats & Menu",
+                "14 tools >",
+                false,
+                function()
+                    shell:openSettingsSubview("koreader")
                 end
             ),
         },
@@ -1086,10 +1287,8 @@ function SettingsView.build(shell, content_w, content_h)
         background = Theme.paper,
         VerticalGroup:new{
             align = "left",
-            section_label("AERAOS SETTINGS"),
-            VerticalSpan:new{ width = Theme:s(6) },
             menus_card,
-            VerticalSpan:new{ width = Theme:s(14) },
+            VerticalSpan:new{ width = Theme:s(12) },
             CenterContainer:new{
                 dimen = Geom:new{ w = inner_w, h = Theme:s(36) },
                 action_row,

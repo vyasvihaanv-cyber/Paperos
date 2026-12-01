@@ -245,6 +245,115 @@ function Hardware:toggleRotation()
     return next_mode
 end
 
+function Hardware:hasBluetooth()
+    local ok, res = pcall(function()
+        return Device.hasBluetooth and Device:hasBluetooth() or false
+    end)
+    return ok and res or false
+end
+
+function Hardware:isBluetoothOn()
+    if not self:hasBluetooth() then
+        return false
+    end
+    local ok, res = pcall(function()
+        if Device.isBluetoothEnabled then
+            return Device:isBluetoothEnabled()
+        elseif G_reader_settings and G_reader_settings.isTrue then
+            return G_reader_settings:isTrue("bluetooth_enabled")
+        end
+        return false
+    end)
+    return ok and res or false
+end
+
+function Hardware:toggleBluetooth()
+    if not self:hasBluetooth() then
+        return false
+    end
+    local next_val = not self:isBluetoothOn()
+    pcall(function()
+        if Device.setBluetooth then
+            Device:setBluetooth(next_val)
+        elseif Device.toggleBluetooth then
+            Device:toggleBluetooth()
+        end
+        if G_reader_settings and G_reader_settings.saveSetting then
+            G_reader_settings:saveSetting("bluetooth_enabled", next_val)
+        end
+    end)
+    return next_val
+end
+
+function Hardware:recordBatterySample()
+    local bat = self:getBattery()
+    local now = os.time()
+    if not self._bat_session then
+        self._bat_session = {
+            start_time = now,
+            start_pct = bat.percent,
+            last_time = now,
+            last_pct = bat.percent,
+        }
+    else
+        self._bat_session.last_time = now
+        self._bat_session.last_pct = bat.percent
+    end
+    return self._bat_session
+end
+
+function Hardware:getBatteryStats()
+    local s = self:recordBatterySample()
+    local elapsed_secs = math.max(0, (s.last_time or os.time()) - (s.start_time or os.time()))
+    local elapsed_hrs = elapsed_secs / 3600
+    local delta = (s.start_pct or 100) - (s.last_pct or 100)
+    local drain_str = "Calibrating..."
+    local est_str = "Est. >24h"
+    if elapsed_hrs >= 0.08 and delta > 0 then
+        local rate = delta / elapsed_hrs
+        drain_str = string.format("%.1f%%/hr", rate)
+        local hrs_left = math.max(1, math.floor((s.last_pct or 50) / rate + 0.5))
+        est_str = string.format("~%dh left", hrs_left)
+    elseif elapsed_secs >= 60 then
+        drain_str = string.format("0.0%%/hr (%dm)", math.floor(elapsed_secs / 60))
+    end
+    return {
+        drain = drain_str,
+        remaining = est_str,
+        session_mins = math.floor(elapsed_secs / 60),
+    }
+end
+
+function Hardware:applyLightingSchedule(schedule_mode)
+    if not schedule_mode or schedule_mode == "off" then
+        return false
+    end
+    if schedule_mode == "night_sync" then
+        if self:isNightMode() then
+            self:setBrightnessPct(20)
+            if self:hasNaturalLight() then
+                self:setWarmthPct(80)
+            end
+        else
+            self:setBrightnessPct(45)
+            if self:hasNaturalLight() then
+                self:setWarmthPct(20)
+            end
+        end
+        return true
+    elseif schedule_mode == "evening" then
+        local hr = tonumber(os.date("%H")) or 12
+        if hr >= 20 or hr < 6 then
+            self:setBrightnessPct(25)
+            if self:hasNaturalLight() then
+                self:setWarmthPct(80)
+            end
+            return true
+        end
+    end
+    return false
+end
+
 function Hardware:getSleepWallpaper()
     if G_reader_settings and G_reader_settings.readSetting then
         local v = G_reader_settings:readSetting("screensaver_type")
@@ -265,6 +374,7 @@ end
 
 function Hardware:getDeviceProperties(settings)
     local bat = self:getBattery()
+    local bat_stats = self:getBatteryStats()
     local fl = self:getFrontlight()
     local w = self:getWarmth()
 
@@ -306,16 +416,20 @@ function Hardware:getDeviceProperties(settings)
         or Device.home_dir
         or "/"
 
+    local bt_str = self:hasBluetooth() and (self:isBluetoothOn() and "On" or "Off") or "Not Supported"
+
     return {
-        { label = "OS Shell", value = "AeraOS v1.1.0" },
+        { label = "OS Shell", value = "AeraOS v1.2.0" },
         { label = "Device Model", value = tostring(model) },
         { label = "Platform", value = platform },
         { label = "Display", value = string.format("%d x %d px (%d DPI)", sw, sh, dpi) },
         { label = "Orientation", value = self:isLandscape() and "Landscape" or "Portrait" },
-        { label = "Battery", value = string.format("%d%%%s", bat.percent, bat.charging and " (Charging)" or "") },
+        { label = "Battery", value = string.format("%d%%%s · %s", bat.percent, bat.charging and " (Chg)" or "", bat_stats.remaining) },
+        { label = "Battery Drain", value = bat_stats.drain },
         { label = "Frontlight", value = fl.supported and string.format("%s (%d%%)", fl.on and "On" or "Off", fl.pct) or "Not Supported" },
         { label = "Color Warmth", value = w.supported and string.format("Supported (%d%%)", w.pct) or "Not Supported" },
         { label = "Wi-Fi Radio", value = self:isWifiOn() and "Connected" or "Off" },
+        { label = "Bluetooth", value = bt_str },
         { label = "Display Mode", value = self:isNightMode() and "Night (Inverted)" or "Daylight Ink" },
         { label = "KOReader", value = ko_version },
         { label = "Library Root", value = tostring(root_dir) },
