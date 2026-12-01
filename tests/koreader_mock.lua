@@ -197,6 +197,7 @@ local mock_fl_raw = 12
 local mock_warmth_raw = 25
 local mock_wifi_on = true
 local mock_rot_mode = 0
+local mock_has_natural_light = true
 
 local powerd = {
     fl_min = 0,
@@ -232,7 +233,7 @@ local Device = {
     home_dir = "/books",
     getPowerDevice = function() return powerd end,
     hasFrontlight = function() return true end,
-    hasNaturalLight = function() return true end,
+    hasNaturalLight = function() return mock_has_natural_light end,
 }
 
 local UIManager = {
@@ -302,6 +303,20 @@ local mock_lfs = {
     end,
 }
 
+local function make_mock_bb(w, h)
+    return {
+        _w = w or 200,
+        _h = h or 300,
+        getWidth = function(self) return self._w end,
+        getHeight = function(self) return self._h end,
+        getType = function() return 1 end,
+        copy = function(self) return make_mock_bb(self._w, self._h) end,
+        blitFrom = function() end,
+    }
+end
+
+local executed_dispatcher_actions = {}
+
 -- Install mocked KOReader modules into package.preload
 local mods = {
     ["gettext"] = function(s) return s end,
@@ -313,10 +328,27 @@ local mods = {
         COLOR_GRAY_D = 0xDD,
         COLOR_GRAY_E = 0xEE,
         gray = function(v) return math.floor(v * 255) end,
+        new = function(w, h) return make_mock_bb(w, h) end,
     },
     ["device"] = Device,
     ["datastorage"] = { getSettingsDir = function() return "/tmp/koreader" end },
-    ["dispatcher"] = { registerAction = function() end },
+    ["dispatcher"] = {
+        registerAction = function() end,
+        getActionList = function()
+            return {
+                newsdownloader = { title = "News DL", event = "RunNewsDownloader" },
+            }
+        end,
+        execute = function(_, tbl)
+            for k, v in pairs(tbl) do
+                if v then
+                    table.insert(executed_dispatcher_actions, k)
+                    return true
+                end
+            end
+            return false
+        end,
+    },
     ["luasettings"] = {
         open = function(_, path)
             saved_settings[path] = saved_settings[path] or {}
@@ -365,6 +397,15 @@ local mods = {
     },
     ["document/documentregistry"] = {
         hasProvider = function(_, path) return path:match("%.epub$") ~= nil end,
+        openDocument = function(_, path)
+            if path == "/books/book1.epub" then
+                return {
+                    getCoverPageImage = function() return make_mock_bb(300, 450) end,
+                    close = function() end,
+                }
+            end
+            return nil
+        end,
     },
     ["readhistory"] = {
         hist = {
@@ -396,6 +437,27 @@ local function find_tapables(widget, list)
     return list
 end
 
+local function collect_texts(widget, list)
+    list = list or {}
+    if type(widget) ~= "table" then return list end
+    if type(widget.text) == "string" then
+        table.insert(list, widget.text)
+    end
+    for _, child in ipairs(widget) do
+        collect_texts(child, list)
+    end
+    return list
+end
+
+local function has_text(widget, target)
+    for _, t in ipairs(collect_texts(widget)) do
+        if t == target then
+            return true
+        end
+    end
+    return false
+end
+
 function M.run(plugin_root)
     package.path = plugin_root .. "/?.lua;" .. package.path
 
@@ -410,30 +472,38 @@ function M.run(plugin_root)
         },
     }
 
-    -- 1. Verify startup shell launched and rendered HomeView cleanly
+    -- 1. Verify startup shell launched and rendered HomeView cleanly without HeaderBar Controls pill
     assert(plugin.shell ~= nil, "PaperOS shell should launch on startup")
     plugin.shell:paintTo({}, 0, 0)
     assert(plugin.shell.dimen.w == 1072 and plugin.shell.dimen.h == 1448, "Shell dimensions mismatch")
+    assert(not has_text(plugin.shell[1][1][1], "≡ Controls"), "HeaderBar must not contain ≡ Controls pill")
+
+    -- Verify real cover extraction fallback (DocumentRegistry) & cover_fit = "fill"
+    local Data = require("core/data")
+    local cover_bb = Data:getCoverBlitBuffer("/books/book1.epub")
+    assert(cover_bb ~= nil, "Cover extraction fallback via DocumentRegistry should succeed")
+    plugin:setSetting("cover_fit", "fill")
+    plugin.shell:rebuild()
+    plugin.shell:paintTo({}, 0, 0)
 
     -- Verify menu registration
     local menu_items = {}
     plugin:addToMainMenu(menu_items)
     assert(menu_items.paperos_home ~= nil and menu_items.paperos_quick_controls ~= nil, "Missing menu items")
 
-    -- 2. Test LibraryView Grid & List modes, filters, sorts, pagination, and Zen Root Lock
-    plugin.shell:switchTab("library")
+    -- 2. Verify horizontal swipe turns tabs and Library pages
+    assert(plugin.shell:onShellSwipe(nil, { direction = "west", pos = { x = 500, y = 600 } }) == true, "Swipe west from Home should move to Library")
+    assert(plugin.shell.active_tab == "library", "Expected active_tab == library after swipe")
     plugin.shell:paintTo({}, 0, 0)
-    assert(plugin.shell.active_tab == "library", "Tab switch to library failed")
     assert(plugin.shell.library_state.total_pages >= 2, "Expected >= 2 library pages for 8 items")
 
-    -- Next page via hardware key / swipe handler
-    assert(plugin.shell:onNextPage() == true, "Library next page should succeed")
+    -- Next page via swipe west inside Library
+    assert(plugin.shell:onShellSwipe(nil, { direction = "west", pos = { x = 500, y = 600 } }) == true, "Library swipe west should advance page")
     assert(plugin.shell.library_state.page == 2, "Library page should be 2")
     assert(plugin.shell:onPrevPage() == true, "Library prev page should succeed")
     assert(plugin.shell.library_state.page == 1, "Library page should be 1")
 
     -- Switch to list mode and test all filters & sorts
-    local Data = require("core/data")
     plugin.shell.library_state.view_mode = "list"
     for _, flt in ipairs({ "all", "reading", "unread", "finished" }) do
         plugin.shell.library_state.filter = flt
@@ -449,14 +519,29 @@ function M.run(plugin_root)
     local locked_scan = Data:scanLibrary("/etc", {}, plugin.settings)
     assert(locked_scan.dir == "/books", "Zen root lock failed to clamp directory")
 
-    -- 3. Test QuickControls drawer, StepSliders, presets, and Refresh governor
+    -- 3. Test customizable QuickControls, warmth visibility, and .koplugin actions
     local Hardware = require("core/hardware")
     local Refresh = require("core/refresh")
+    local Actions = require("core/actions")
     dirty_calls = {}
+    mock_has_natural_light = true
     local qc = plugin:showQuickControls()
     qc:paintTo({}, 0, 0)
+    assert(has_text(qc[1], "Color Warmth"), "Color Warmth slider should appear when device supports natural light")
     local tapables = find_tapables(qc[1])
     assert(#tapables >= 20, "Expected interactive tiles + slider segments inside QuickControls")
+    qc:closeDrawer()
+
+    -- Verify Warmth slider and Auto-Warmth hide when device does NOT support warmth
+    mock_has_natural_light = false
+    plugin:toggleQcTile("auto_warmth")
+    local qc_no_warm = plugin:showQuickControls()
+    qc_no_warm:paintTo({}, 0, 0)
+    assert(not has_text(qc_no_warm[1], "Color Warmth"), "Color Warmth slider must be hidden when device lacks natural light")
+    assert(not has_text(qc_no_warm[1], "Auto-Warmth"), "Auto-Warmth tile must be hidden when device lacks natural light")
+    qc_no_warm:closeDrawer()
+    mock_has_natural_light = true
+    plugin:resetQuickControls()
 
     -- Test hardware controls & refresh modes
     local pre_fl = Hardware:getFrontlight()
@@ -468,20 +553,38 @@ function M.run(plugin_root)
     Hardware:toggleNightMode()
     assert(Hardware:isNightMode() == true, "Night mode toggle failed")
     assert(dirty_calls[#dirty_calls].mode == "full", "Night mode must trigger full refresh")
-    qc:closeDrawer()
+
+    -- Test customizable Nav Bar & .koplugin Dispatcher execution
+    plugin:toggleNavItem("ko_stats")
+    plugin:toggleNavItem("disp:newsdownloader")
+    plugin:moveNavItem("ko_stats", -1)
+    plugin.shell:rebuild()
+    plugin.shell:paintTo({}, 0, 0)
+    assert(has_text(plugin.shell[1], "Stats"), "Custom nav bar should render Stats .koplugin item")
+    assert(has_text(plugin.shell[1], "News DL"), "Custom nav bar should render discovered Dispatcher plugin item")
+    Actions:execute("ko_stats", { plugin = plugin, shell = plugin.shell })
+    assert(executed_dispatcher_actions[#executed_dispatcher_actions] == "statistics", "ko_stats should execute via Dispatcher")
+    plugin:resetNavItems()
 
     -- Test anti-ghost flashui governor
     Refresh.ui_transition_count = 11
     local m = Refresh:ui(plugin.shell, plugin.shell.dimen, plugin.settings)
     assert(m == "flashui", "Refresh governor should emit flashui on 12th transition")
 
-    -- 4. Test SettingsView
+    -- 4. Test SettingsView & customizer subviews ("nav" and "qc")
     plugin.shell:switchTab("settings")
     plugin.shell:paintTo({}, 0, 0)
+    plugin.shell.settings_subview = "nav"
+    plugin.shell:rebuild()
+    plugin.shell:paintTo({}, 0, 0)
+    plugin.shell.settings_subview = "qc"
+    plugin.shell:rebuild()
+    plugin.shell:paintTo({}, 0, 0)
+    plugin.shell.settings_subview = nil
     plugin:setSetting("daily_goal_mins", 45)
     assert(plugin.settings.daily_goal_mins == 45, "Setting update failed")
 
-    -- 5. Test ReaderOverlay & openBook
+    -- 5. Test ReaderOverlay (verify NO Controls button inside book HUD) & openBook
     plugin:openBook("/books/book1.epub")
     assert(opened_book_path == "/books/book1.epub", "openBook did not launch ReaderUI")
     assert(plugin.shell == nil, "PaperOS shell should close when opening a book")
@@ -495,6 +598,7 @@ function M.run(plugin_root)
     }
     local overlay = reader_plugin:showReaderOverlay()
     overlay:paintTo({}, 0, 0)
+    assert(not has_text(overlay[1], "Controls"), "ReaderOverlay must NOT show Controls button inside book")
     local ov_taps = find_tapables(overlay[1])
     assert(#ov_taps >= 12, "ReaderOverlay should have interactive scrubber & font controls")
     overlay:closeOverlay()

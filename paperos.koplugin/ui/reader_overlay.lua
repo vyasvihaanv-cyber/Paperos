@@ -91,19 +91,6 @@ function ReaderOverlay:buildUI()
         end,
     }
 
-    local controls_btn = Components.PillBadge{
-        text = "Controls",
-        font_size = 11,
-        pad_v = 4,
-        pad_h = 10,
-        on_tap = function()
-            self:closeOverlay()
-            if self.plugin then
-                self.plugin:showQuickControls()
-            end
-        end,
-    }
-
     local classic_btn = Components.PillBadge{
         text = "Classic Menu",
         subtle = true,
@@ -120,14 +107,7 @@ function ReaderOverlay:buildUI()
         end,
     }
 
-    local right_btns = HorizontalGroup:new{
-        align = "center",
-        controls_btn,
-        HorizontalSpan:new{ width = Theme:s(6) },
-        classic_btn,
-    }
-
-    local top_left_w = math.floor(inner_w * 0.52)
+    local top_left_w = math.floor(inner_w * 0.68)
     self.top_bar = FrameContainer:new{
         radius = Theme:s(12),
         bordersize = Theme:s(2),
@@ -152,7 +132,7 @@ function ReaderOverlay:buildUI()
             },
             RightContainer:new{
                 dimen = Geom:new{ w = inner_w - top_left_w, h = Theme:s(30) },
-                right_btns,
+                classic_btn,
             },
         },
     }

@@ -5,10 +5,12 @@
 ## Features
 
 - **Home Dashboard (`ui/home_view.lua`):** Time-of-day greeting, daily reading goal bar, Continue Reading hero card, 7-day reading streak & activity sparkline, Up Next book strip, and tap-to-cycle literary quotes.
-- **Library / Bookshelf (`ui/library_view.lua`):** Clean 3×2 rounded-cover Grid mode and detailed List mode, floating progress pill badges, `All / Reading / Unread / Done` filters, `Recent / Title / Author / Progress` sorting, physical page-turn button navigation, and optional **Zen Root Lock** to keep you inside your books directory.
-- **Swipe-Down Quick Controls (`ui/quick_controls.lua`):** Pull down from the top edge anywhere (both on Home/Library and inside a book) for `Wi-Fi`, `Night Mode`, `Frontlight`, `Rotation`, `Zen Lock`, `De-Ghost`, 10-step `Brightness` & `Warmth` tap-sliders, and `Daylight / Indoor / Bedtime / Off` lighting presets.
-- **Minimalist Reader Overlay (`ui/reader_overlay.lua`):** Tap the top-center zone while reading for a clean Zen HUD (`<- Home`, `Controls`, `Classic Menu` escape hatch, `A-`/`A+` font controls, and 10-step page scrubber).
-- **Unified Settings (`ui/settings_view.lua`):** Configure startup mode, Zen Root Lock, Daily Goal, Quote/Stats visibility, Default Library View, and Anti-Ghost Full Flash cadence.
+- **Library / Bookshelf (`ui/library_view.lua`):** Clean 3×2 rounded-cover Grid mode and detailed List mode, floating progress pill badges, `All / Reading / Unread / Done` filters, `Recent / Title / Author / Progress` sorting, horizontal swipe & physical page-turn button navigation, and optional **Zen Root Lock** to keep you inside your books directory.
+- **Book Cover Extraction & Fit Modes (`core/data.lua`, `ui/components.lua`):** Extracts real EPUB/PDF/CBZ covers via `FileManagerBookInfo` with direct `DocumentRegistry` fallback, and supports both `Fit` and `Fill` (center-cropped) cover display.
+- **Customizable Bottom Nav Bar (`ui/components.lua`, `core/actions.lua`):** Toggle, reorder, and add built-in PaperOS shortcuts or KOReader / `.koplugin` actions (`History`, `Favorites`, `Collections`, `Statistics`, `Vocab Builder`, `KOSync`, `Search`, plus auto-discovered `Dispatcher` actions).
+- **Customizable Swipe-Down Quick Controls (`ui/quick_controls.lua`):** Pull down from the top edge anywhere (both on Home/Library and inside a book) for customizable tiles (`Wi-Fi`, `Night Mode`, `Frontlight`, `Rotation`, `Zen Lock`, `De-Ghost`, `Sleep`, `Classic Menu`, `Auto-Warmth`, `Cover Fit`, plus `.koplugin` actions), toggleable `Brightness` & `Warmth` step-sliders (Warmth automatically hidden on devices without natural light), and lighting presets.
+- **Distraction-Free Reader Overlay (`ui/reader_overlay.lua`):** Clean reading screen with no persistent top controls clutter; tap top-center while reading for a minimal Zen HUD (`<- Home`, `Classic Menu`, `A-`/`A+` font controls, and 10-step page scrubber).
+- **Unified Settings (`ui/settings_view.lua`):** Configure startup mode, Zen Root Lock, Daily Goal, Quote/Stats visibility, Default Library View, Cover Fit, Anti-Ghost cadence, and interactive Nav Bar / Quick Controls customizers.
 - **Smart E-Ink Refresh Governor (`core/refresh.lua`):** Uses zero-flash `"fast"` updates for sliders and pills, scoped `"ui"` updates for navigation, and automatic `"flashui"` / `"full"` waveform clears to prevent ghosting.
 
 ---
@@ -31,13 +33,14 @@
 ## Running the Interactive E-Ink Simulator
 
 Open **`simulator/index.html`** directly in any modern browser to preview and test:
-- Kobo Clara 6", Kindle Paperwhite 6.8", and Kobo Libra 7" (with clickable physical Page buttons)
-- Portrait & Landscape rotation
+- Kobo Clara 6", Kindle Paperwhite 6.8", and Kobo Libra 7" (with clickable physical Page buttons + Warmth hardware toggle)
+- Horizontal swipe to turn pages & switch tabs, plus Portrait & Landscape rotation
+- Customizable Nav Bar & Quick Controls with `.koplugin` actions and Cover Fit modes
 - Live KOReader E-Ink refresh telemetry (`Refresh:fast`, `Refresh:ui`, `Refresh:flashui`, `Refresh:full`)
 
 ## Running Tests & Packaging
 
-```powershell
-python tests/run_lua_tests.py
-python scripts/package_plugin.py
+```bash
+python3 tests/run_lua_tests.py
+python3 scripts/package_plugin.py
 ```

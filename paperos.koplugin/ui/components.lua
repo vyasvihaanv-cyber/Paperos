@@ -1,3 +1,4 @@
+local Blitbuffer = require("ffi/blitbuffer")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
@@ -16,18 +17,11 @@ local TextWidget = require("ui/widget/textwidget")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 
+local Data = require("core/data")
 local Hardware = require("core/hardware")
 local Theme = require("core/theme")
 
 local Components = {}
-
-local function safe_require(name)
-    local ok, mod = pcall(require, name)
-    if ok then
-        return mod
-    end
-    return nil
-end
 
 ------------------------------------------------------------------------
 -- Tapable: wraps any single widget and updates GestureRange at paintTo
@@ -189,22 +183,43 @@ function Components.MinimalProgressBar(opts)
 end
 
 ------------------------------------------------------------------------
--- BookCoverWidget: real cover thumbnail when cached, else crisp typographic
+-- BookCoverWidget: real cover thumbnail (fit/fill), else crisp typographic
 ------------------------------------------------------------------------
-local function get_cached_cover_bb(filepath, w, h)
-    local bim = safe_require("apps/filemanager/filemanagerbookinfo")
-    if not bim or not bim.getBookInfo then
-        return nil
+local function crop_cover_fill(cover_bb, target_w, target_h)
+    if not cover_bb or not cover_bb.getWidth or not cover_bb.getHeight or not Blitbuffer or not Blitbuffer.new then
+        return cover_bb
     end
-    local ok, info = pcall(function() return bim:getBookInfo(filepath, true) end)
-    if ok and info and info.cover_bb then
-        return info.cover_bb
+    local iw, ih = cover_bb:getWidth(), cover_bb:getHeight()
+    if not iw or not ih or iw <= 0 or ih <= 0 or target_w <= 0 or target_h <= 0 then
+        return cover_bb
     end
-    return nil
+    local target_ar = target_w / target_h
+    local img_ar = iw / ih
+    local crop_w, crop_h, src_x, src_y = iw, ih, 0, 0
+    if img_ar > target_ar then
+        crop_w = math.max(1, math.floor(ih * target_ar + 0.5))
+        src_x = math.floor((iw - crop_w) / 2)
+    elseif img_ar < target_ar then
+        crop_h = math.max(1, math.floor(iw / target_ar + 0.5))
+        src_y = math.floor((ih - crop_h) / 2)
+    else
+        return cover_bb
+    end
+    local ok, cropped = pcall(function()
+        local out = Blitbuffer.new(crop_w, crop_h, cover_bb:getType())
+        out:blitFrom(cover_bb, 0, 0, src_x, src_y, crop_w, crop_h)
+        return out
+    end)
+    if ok and cropped then
+        return cropped
+    end
+    return cover_bb
 end
 
-function Components.BookCoverWidget(book, w, h)
+function Components.BookCoverWidget(book, w, h, opts)
     book = book or {}
+    opts = opts or {}
+    local cover_fit = opts.cover_fit or "fit"
     local badge_text
     if book.is_folder then
         badge_text = "DIR"
@@ -225,24 +240,30 @@ function Components.BookCoverWidget(book, w, h)
         pad_h = 6,
     }
 
-    local cover_bb = (not book.is_folder and book.filepath) and get_cached_cover_bb(book.filepath, w, h) or nil
+    local cover_bb = (not book.is_folder and book.filepath) and Data:getCoverBlitBuffer(book.filepath) or nil
     local base_surface
 
     if cover_bb then
+        local pad_px = (cover_fit == "fill") and Theme:s(1) or Theme:s(2)
+        local frame_inner_w = math.max(Theme:s(16), w - pad_px * 2 - Theme:s(2))
+        local frame_inner_h = math.max(Theme:s(16), h - pad_px * 2 - Theme:s(2))
+        local render_bb = (cover_fit == "fill") and crop_cover_fill(cover_bb, frame_inner_w, frame_inner_h) or cover_bb
+
         local img = ImageWidget:new{
-            image = cover_bb,
-            width = w - Theme:s(4),
-            height = h - Theme:s(4),
+            image = render_bb,
+            width = frame_inner_w,
+            height = frame_inner_h,
             scale_factor = 0,
+            stretch_limit_percentage = (cover_fit == "fill") and 100 or nil,
         }
         base_surface = FrameContainer:new{
             radius = Theme:s(8),
             bordersize = Theme:s(1),
             color = Theme.ink,
             background = Theme.paper,
-            padding = Theme:s(2),
+            padding = pad_px,
             CenterContainer:new{
-                dimen = Geom:new{ w = w - Theme:s(6), h = h - Theme:s(6) },
+                dimen = Geom:new{ w = frame_inner_w, h = frame_inner_h },
                 img,
             },
         }
@@ -424,7 +445,7 @@ function Components.StepSlider(opts)
 end
 
 ------------------------------------------------------------------------
--- HeaderBar: top status strip + tappable pull-down pill for QuickControls
+-- HeaderBar: clean top status strip (Quick Controls accessed via swipe-down or nav)
 ------------------------------------------------------------------------
 function Components.HeaderBar(opts)
     opts = opts or {}
@@ -446,9 +467,8 @@ function Components.HeaderBar(opts)
     table.insert(status_parts, clock_str)
     local status_text = table.concat(status_parts, "  ·  ")
 
-    local left_w = math.floor(w * 0.36)
-    local center_w = math.floor(w * 0.20)
-    local right_w = w - left_w - center_w
+    local left_w = math.floor(w * 0.40)
+    local right_w = w - left_w
 
     local title_w = LeftContainer:new{
         dimen = Geom:new{ w = left_w, h = h - Theme:s(2) },
@@ -458,28 +478,7 @@ function Components.HeaderBar(opts)
                 text = opts.title or "PaperOS",
                 face = Theme:sansBold(15),
                 fgcolor = Theme.ink,
-            },
-        },
-    }
-
-    local handle_pill = Tapable:new{
-        on_tap = opts.on_open_controls,
-        CenterContainer:new{
-            dimen = Geom:new{ w = center_w, h = h - Theme:s(2) },
-            FrameContainer:new{
-                radius = Theme:s(6),
-                bordersize = Theme:s(1),
-                color = Theme.ink_muted,
-                background = Theme.surface_subtle,
-                padding_top = Theme:s(2),
-                padding_bottom = Theme:s(2),
-                padding_left = Theme:s(12),
-                padding_right = Theme:s(12),
-                TextWidget:new{
-                    text = "≡ Controls",
-                    face = Theme:small(10),
-                    fgcolor = Theme.ink_secondary,
-                },
+                max_width = left_w - Theme:s(24),
             },
         },
     }
@@ -491,6 +490,7 @@ function Components.HeaderBar(opts)
                 text = status_text,
                 face = Theme:small(11),
                 fgcolor = Theme.ink_secondary,
+                max_width = right_w - Theme:s(20),
             },
             HorizontalSpan:new{ width = Theme:s(16) },
         },
@@ -500,7 +500,6 @@ function Components.HeaderBar(opts)
         HorizontalGroup:new{
             align = "center",
             title_w,
-            handle_pill,
             right_w_box,
         },
         LineWidget:new{
@@ -511,37 +510,41 @@ function Components.HeaderBar(opts)
 end
 
 ------------------------------------------------------------------------
--- BottomTabBar: 4 crisp navigation tabs (Home, Library, Controls, Settings)
+-- BottomTabBar: customizable navigation & koplugin action bar
 ------------------------------------------------------------------------
 function Components.BottomTabBar(opts)
     opts = opts or {}
     local w = opts.width or Theme:s(600)
     local h = opts.height or Theme:s(52)
     local active_tab = opts.active_tab or "home"
-    local tabs = {
+    local tabs = (opts.items and #opts.items > 0) and opts.items or {
         { id = "home", label = "Home" },
         { id = "library", label = "Library" },
         { id = "controls", label = "Controls" },
         { id = "settings", label = "Settings" },
     }
-    local tab_w = math.floor(w / #tabs)
+    local count = #tabs
+    local tab_w = math.floor(w / count)
+    local font_sz = (count >= 6) and 11 or ((count == 5) and 12 or 13)
+    local pad_h = (count >= 6) and 8 or ((count == 5) and 10 or 14)
 
     local row = HorizontalGroup:new{ align = "center" }
     for idx, tab in ipairs(tabs) do
-        local this_w = (idx == #tabs) and (w - tab_w * (#tabs - 1)) or tab_w
+        local this_w = (idx == count) and (w - tab_w * (count - 1)) or tab_w
         local is_active = (tab.id == active_tab)
         local pill = FrameContainer:new{
             radius = Theme:s(14),
-            bordersize = is_active and 0 or 0,
+            bordersize = 0,
             background = is_active and Theme.ink or Theme.paper,
             padding_top = Theme:s(5),
             padding_bottom = Theme:s(5),
-            padding_left = Theme:s(14),
-            padding_right = Theme:s(14),
+            padding_left = Theme:s(pad_h),
+            padding_right = Theme:s(pad_h),
             TextWidget:new{
-                text = tab.label,
-                face = is_active and Theme:sansBold(13) or Theme:sans(13),
+                text = tab.label or tab.id,
+                face = is_active and Theme:sansBold(font_sz) or Theme:sans(font_sz),
                 fgcolor = is_active and Theme.paper or Theme.ink_secondary,
+                max_width = math.max(Theme:s(24), this_w - Theme:s(pad_h * 2 + 4)),
             },
         }
         table.insert(row, Tapable:new{

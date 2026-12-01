@@ -26,6 +26,9 @@ local ReaderOverlay = require("ui/reader_overlay")
 local Refresh = require("core/refresh")
 local Theme = require("core/theme")
 
+local DEFAULT_NAV_ITEMS = { "home", "library", "controls", "settings" }
+local DEFAULT_QC_TILES = { "wifi", "night", "frontlight", "rotation", "zenlock", "deghost" }
+
 local DEFAULT_SETTINGS = {
     launch_on_start = true,
     zen_lock_root = true,
@@ -35,7 +38,24 @@ local DEFAULT_SETTINGS = {
     show_stats = true,
     flash_every_n = 12,
     default_library_view = "grid",
+    cover_fit = "fit", -- "fit" | "fill"
+    nav_items = DEFAULT_NAV_ITEMS,
+    qc_tiles = DEFAULT_QC_TILES,
+    qc_show_brightness = true,
+    qc_show_warmth = true,
+    qc_show_presets = true,
+    custom_koplugin_actions = {},
 }
+
+local function copy_list(src)
+    local out = {}
+    if type(src) == "table" then
+        for _, v in ipairs(src) do
+            table.insert(out, v)
+        end
+    end
+    return out
+end
 
 local PaperOS = InputContainer:extend{
     name = "paperos",
@@ -49,10 +69,16 @@ function PaperOS:loadSettings()
     for k, default_v in pairs(DEFAULT_SETTINGS) do
         local v = self._settings_store:readSetting(k)
         if v == nil then
-            self.settings[k] = default_v
+            self.settings[k] = (type(default_v) == "table") and copy_list(default_v) or default_v
         else
-            self.settings[k] = v
+            self.settings[k] = (type(v) == "table") and copy_list(v) or v
         end
+    end
+    if type(self.settings.nav_items) ~= "table" or #self.settings.nav_items == 0 then
+        self.settings.nav_items = copy_list(DEFAULT_NAV_ITEMS)
+    end
+    if type(self.settings.qc_tiles) ~= "table" then
+        self.settings.qc_tiles = copy_list(DEFAULT_QC_TILES)
     end
     local home_dir = self._settings_store:readSetting("home_dir")
     if home_dir ~= nil then
@@ -79,6 +105,83 @@ function PaperOS:toggleSetting(key)
     self.settings[key] = not self.settings[key]
     self:saveSettings()
     return self.settings[key]
+end
+
+local function toggle_in_list(list, id, min_items)
+    for i, v in ipairs(list) do
+        if v == id then
+            if min_items and #list <= min_items then
+                return false
+            end
+            table.remove(list, i)
+            return true
+        end
+    end
+    table.insert(list, id)
+    return true
+end
+
+local function move_in_list(list, id, delta)
+    for i, v in ipairs(list) do
+        if v == id then
+            local target = i + delta
+            if target >= 1 and target <= #list then
+                list[i], list[target] = list[target], list[i]
+                return true
+            end
+            return false
+        end
+    end
+    return false
+end
+
+function PaperOS:toggleNavItem(id)
+    self.settings.nav_items = self.settings.nav_items or copy_list(DEFAULT_NAV_ITEMS)
+    local ok = toggle_in_list(self.settings.nav_items, id, 1)
+    if ok then
+        self:saveSettings()
+    end
+    return ok
+end
+
+function PaperOS:moveNavItem(id, delta)
+    self.settings.nav_items = self.settings.nav_items or copy_list(DEFAULT_NAV_ITEMS)
+    local ok = move_in_list(self.settings.nav_items, id, delta)
+    if ok then
+        self:saveSettings()
+    end
+    return ok
+end
+
+function PaperOS:resetNavItems()
+    self.settings.nav_items = copy_list(DEFAULT_NAV_ITEMS)
+    self:saveSettings()
+end
+
+function PaperOS:toggleQcTile(id)
+    self.settings.qc_tiles = self.settings.qc_tiles or copy_list(DEFAULT_QC_TILES)
+    local ok = toggle_in_list(self.settings.qc_tiles, id, 0)
+    if ok then
+        self:saveSettings()
+    end
+    return ok
+end
+
+function PaperOS:moveQcTile(id, delta)
+    self.settings.qc_tiles = self.settings.qc_tiles or copy_list(DEFAULT_QC_TILES)
+    local ok = move_in_list(self.settings.qc_tiles, id, delta)
+    if ok then
+        self:saveSettings()
+    end
+    return ok
+end
+
+function PaperOS:resetQuickControls()
+    self.settings.qc_tiles = copy_list(DEFAULT_QC_TILES)
+    self.settings.qc_show_brightness = true
+    self.settings.qc_show_warmth = true
+    self.settings.qc_show_presets = true
+    self:saveSettings()
 end
 
 function PaperOS:checkPluginConflicts()

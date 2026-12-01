@@ -9,6 +9,9 @@ local Data = {
     _cache = {},
     _cache_order = {},
     _cache_max = 256,
+    _cover_cache = {},
+    _cover_order = {},
+    _cover_max = 48,
 }
 
 local QUOTES = {
@@ -68,6 +71,83 @@ end
 function Data:clearCache()
     self._cache = {}
     self._cache_order = {}
+    self._cover_cache = {}
+    self._cover_order = {}
+end
+
+local function cover_cache_put(key, val)
+    if Data._cover_cache[key] == nil then
+        table.insert(Data._cover_order, key)
+        if #Data._cover_order > Data._cover_max then
+            local oldest = table.remove(Data._cover_order, 1)
+            Data._cover_cache[oldest] = nil
+        end
+    end
+    Data._cover_cache[key] = (val == nil) and false or val
+end
+
+--- Extract or retrieve a cover BlitBuffer for EPUB/PDF/CBZ/etc.
+function Data:getCoverBlitBuffer(filepath)
+    if not filepath or filepath == "" then
+        return nil
+    end
+    local norm = normalize_path(filepath)
+    if self._cover_cache[norm] ~= nil then
+        return self._cover_cache[norm] or nil
+    end
+
+    -- 1. Try KOReader's FileManagerBookInfo cache/extractor first
+    local ok_bim, bim = pcall(require, "apps/filemanager/filemanagerbookinfo")
+    if ok_bim and bim and bim.getBookInfo then
+        local ok_info, info = pcall(function()
+            return bim:getBookInfo(norm, true)
+        end)
+        if ok_info and info and info.cover_bb then
+            cover_cache_put(norm, info.cover_bb)
+            return info.cover_bb
+        end
+    end
+
+    -- 2. Direct DocumentRegistry extraction fallback (works even when CoverBrowser is disabled)
+    if DocumentRegistry and DocumentRegistry.openDocument then
+        local ok_doc, doc = pcall(function()
+            return DocumentRegistry:openDocument(norm)
+        end)
+        if ok_doc and doc then
+            local cover_bb = nil
+            pcall(function()
+                if doc.getCoverPageImage then
+                    local raw_bb = doc:getCoverPageImage()
+                    if raw_bb then
+                        cover_bb = raw_bb.copy and raw_bb:copy() or raw_bb
+                    end
+                end
+            end)
+            if not cover_bb then
+                pcall(function()
+                    if doc.getCoverPageImageData then
+                        local ok_ri, RenderImage = pcall(require, "ui/renderimage")
+                        local data = doc:getCoverPageImageData()
+                        if ok_ri and RenderImage and RenderImage.renderImageData and data then
+                            cover_bb = RenderImage:renderImageData(data, #data, false)
+                        end
+                    end
+                end)
+            end
+            pcall(function()
+                if doc.close then
+                    doc:close()
+                end
+            end)
+            if cover_bb then
+                cover_cache_put(norm, cover_bb)
+                return cover_bb
+            end
+        end
+    end
+
+    cover_cache_put(norm, false)
+    return nil
 end
 
 function Data:getRootDir(settings)

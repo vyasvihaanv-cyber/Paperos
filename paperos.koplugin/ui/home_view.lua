@@ -132,7 +132,7 @@ function HomeView.build(shell, content_w, content_h)
 
         hero_child = HorizontalGroup:new{
             align = "center",
-            Components.BookCoverWidget(current_book, cover_w, cover_h),
+            Components.BookCoverWidget(current_book, cover_w, cover_h, { cover_fit = settings.cover_fit }),
             HorizontalSpan:new{ width = Theme:s(14) },
             VerticalGroup:new{
                 align = "left",
@@ -286,7 +286,7 @@ function HomeView.build(shell, content_w, content_h)
                 end,
                 child = VerticalGroup:new{
                     align = "center",
-                    Components.BookCoverWidget(b, slot_w - Theme:s(18), mini_h),
+                    Components.BookCoverWidget(b, slot_w - Theme:s(18), mini_h, { cover_fit = settings.cover_fit }),
                     VerticalSpan:new{ width = Theme:s(5) },
                     TextWidget:new{
                         text = b.title,

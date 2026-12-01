@@ -223,7 +223,7 @@ function LibraryView.build(shell, content_w, content_h)
                         end,
                         VerticalGroup:new{
                             align = "left",
-                            Components.BookCoverWidget(item, card_w, cover_h),
+                            Components.BookCoverWidget(item, card_w, cover_h, { cover_fit = settings.cover_fit }),
                             VerticalSpan:new{ width = Theme:s(5) },
                             TextWidget:new{
                                 text = item.title,

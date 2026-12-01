@@ -14,6 +14,7 @@ local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 
+local Actions = require("core/actions")
 local Components = require("ui/components")
 local Hardware = require("core/hardware")
 local Refresh = require("core/refresh")
@@ -47,20 +48,50 @@ function QuickControls:buildUI()
     local sw, sh = Theme:screenSize()
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
 
+    local settings = (self.plugin and self.plugin.settings) or {}
     local drawer_w = math.min(sw - Theme:s(24), Theme:s(520))
     local inner_w = drawer_w - Theme:s(28)
 
     local fl = Hardware:getFrontlight()
+    local supports_warmth = Hardware:hasNaturalLight()
     local warmth = Hardware:getWarmth()
-    local wifi_on = Hardware:isWifiOn()
-    local night_on = Hardware:isNightMode()
-    local is_land = Hardware:isLandscape()
-    local zen_locked = self.plugin and self.plugin.settings and self.plugin.settings.zen_lock_root
+
+    local header_btns = HorizontalGroup:new{
+        align = "center",
+        Components.PillBadge{
+            text = "Customize",
+            subtle = true,
+            font_size = 11,
+            pad_v = 3,
+            pad_h = 9,
+            on_tap = function()
+                self:closeDrawer()
+                if self.plugin then
+                    local shell = self.plugin:showHome("settings")
+                    if shell then
+                        shell.settings_subview = "qc"
+                        shell.customizer_page = 1
+                        shell:rebuild()
+                    end
+                end
+            end,
+        },
+        HorizontalSpan:new{ width = Theme:s(6) },
+        Components.PillBadge{
+            text = "Close",
+            font_size = 11,
+            pad_v = 3,
+            pad_h = 10,
+            on_tap = function()
+                self:closeDrawer()
+            end,
+        },
+    }
 
     local header = HorizontalGroup:new{
         align = "center",
         LeftContainer:new{
-            dimen = Geom:new{ w = math.floor(inner_w * 0.65), h = Theme:s(28) },
+            dimen = Geom:new{ w = math.floor(inner_w * 0.50), h = Theme:s(28) },
             TextWidget:new{
                 text = "Quick Controls",
                 face = Theme:sansBold(16),
@@ -68,30 +99,45 @@ function QuickControls:buildUI()
             },
         },
         RightContainer:new{
-            dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.65), h = Theme:s(28) },
-            Components.PillBadge{
-                text = "Close",
-                font_size = 11,
-                pad_v = 3,
-                pad_h = 10,
-                on_tap = function()
-                    self:closeDrawer()
-                end,
-            },
+            dimen = Geom:new{ w = inner_w - math.floor(inner_w * 0.50), h = Theme:s(28) },
+            header_btns,
         },
     }
 
-    -- 2x3 Toggle Tile Grid
+    -- Dynamic 3-column toggle/action tile grid
     local tile_gap = Theme:s(10)
     local tile_w = math.floor((inner_w - tile_gap * 2) / 3)
     local tile_h = Theme:s(54)
 
-    local function toggle_tile(title, state_str, active, on_tap)
+    local function build_tile(action_id)
+        local def = Actions:get(action_id, settings.custom_koplugin_actions)
+        if not def or (def.requires_warmth and not supports_warmth) then
+            return nil
+        end
+        local state_str, active = Actions:getTileStatus(action_id, self.plugin)
         local bg = active and Theme.ink or Theme.paper
         local fg = active and Theme.paper or Theme.ink
         local sub_fg = active and Theme.paper or Theme.ink_secondary
         return Components.Tapable:new{
-            on_tap = on_tap,
+            on_tap = function()
+                local closed = false
+                local _, refresh_mode = Actions:execute(action_id, {
+                    plugin = self.plugin,
+                    shell = self.plugin and self.plugin.shell,
+                    close_qc = function()
+                        closed = true
+                        self:closeDrawer()
+                    end,
+                    on_async_done = function()
+                        if not closed then
+                            self:refreshDrawer("fast")
+                        end
+                    end,
+                })
+                if not closed then
+                    self:refreshDrawer(refresh_mode or "fast")
+                end
+            end,
             FrameContainer:new{
                 radius = Theme:s(10),
                 bordersize = Theme:s(1),
@@ -103,15 +149,17 @@ function QuickControls:buildUI()
                     VerticalGroup:new{
                         align = "center",
                         TextWidget:new{
-                            text = title,
+                            text = def.qc_label or def.label or action_id,
                             face = Theme:sansBold(12),
                             fgcolor = fg,
+                            max_width = tile_w - Theme:s(12),
                         },
                         VerticalSpan:new{ width = Theme:s(2) },
                         TextWidget:new{
                             text = state_str,
                             face = Theme:small(10),
                             fgcolor = sub_fg,
+                            max_width = tile_w - Theme:s(12),
                         },
                     },
                 },
@@ -119,96 +167,130 @@ function QuickControls:buildUI()
         }
     end
 
-    local row1 = HorizontalGroup:new{
-        toggle_tile("Wi-Fi", wifi_on and "Connected" or "Off", wifi_on, function()
-            Hardware:toggleWifi(function()
-                self:refreshDrawer("fast")
-            end)
-            self:refreshDrawer("fast")
-        end),
-        HorizontalSpan:new{ width = tile_gap },
-        toggle_tile("Night Mode", night_on and "Dark" or "Light", night_on, function()
-            Hardware:toggleNightMode()
-            self:refreshDrawer("full")
-        end),
-        HorizontalSpan:new{ width = tile_gap },
-        toggle_tile("Frontlight", fl.on and string.format("%d%%", fl.pct) or "Off", fl.on, function()
-            Hardware:toggleFrontlight()
-            self:refreshDrawer("fast")
-        end),
-    }
-
-    local row2 = HorizontalGroup:new{
-        toggle_tile("Rotation", is_land and "Landscape" or "Portrait", is_land, function()
-            Hardware:toggleRotation()
-            self:refreshDrawer("ui")
-        end),
-        HorizontalSpan:new{ width = tile_gap },
-        toggle_tile("Zen Lock", zen_locked and "Locked" or "Unlocked", zen_locked, function()
-            if self.plugin then
-                self.plugin:toggleSetting("zen_lock_root")
-            end
-            self:refreshDrawer("fast")
-        end),
-        HorizontalSpan:new{ width = tile_gap },
-        toggle_tile("De-Ghost", "Full Clear", false, function()
-            Refresh:full("all")
-        end),
-    }
-
-    local sliders = VerticalGroup:new{ align = "left" }
-    table.insert(sliders, Components.StepSlider{
-        label = "Frontlight Brightness",
-        width = inner_w,
-        value_pct = fl.on and fl.pct or 0,
-        readout = fl.supported and string.format("%d%%", fl.on and fl.pct or 0) or "N/A",
-        on_change = function(new_pct)
-            Hardware:setBrightnessPct(new_pct)
-            self:refreshDrawer("fast")
-        end,
-    })
-
-    table.insert(sliders, VerticalSpan:new{ width = Theme:s(10) })
-    table.insert(sliders, Components.StepSlider{
-        label = "Color Warmth",
-        width = inner_w,
-        value_pct = warmth.pct,
-        readout = warmth.supported and string.format("%d%%", warmth.pct) or "N/A",
-        on_change = function(new_pct)
-            Hardware:setWarmthPct(new_pct)
-            self:refreshDrawer("fast")
-        end,
-    })
-
-    local presets = HorizontalGroup:new{
-        align = "center",
-        TextWidget:new{
-            text = "Presets:",
-            face = Theme:small(11),
-            fgcolor = Theme.ink_secondary,
-        },
-        HorizontalSpan:new{ width = Theme:s(8) },
-    }
-    local preset_list = {
-        { id = "daylight", label = "Daylight" },
-        { id = "indoor", label = "Indoor" },
-        { id = "bedtime", label = "Bedtime" },
-        { id = "off", label = "Off" },
-    }
-    for i, p in ipairs(preset_list) do
-        table.insert(presets, Components.PillBadge{
-            text = p.label,
-            font_size = 11,
-            pad_v = 3,
-            pad_h = 9,
-            on_tap = function()
-                Hardware:applyLightingPreset(p.id)
-                self:refreshDrawer("fast")
-            end,
-        })
-        if i < #preset_list then
-            table.insert(presets, HorizontalSpan:new{ width = Theme:s(6) })
+    local tile_ids = settings.qc_tiles or { "wifi", "night", "frontlight", "rotation", "zenlock", "deghost" }
+    local built_tiles = {}
+    for _, tid in ipairs(tile_ids) do
+        local w = build_tile(tid)
+        if w then
+            table.insert(built_tiles, w)
         end
+    end
+
+    local content = VerticalGroup:new{
+        align = "left",
+        header,
+        VerticalSpan:new{ width = Theme:s(8) },
+        LineWidget:new{
+            dimen = Geom:new{ w = inner_w, h = Theme:s(1) },
+            background = Theme.border_light,
+        },
+    }
+
+    if #built_tiles > 0 then
+        table.insert(content, VerticalSpan:new{ width = Theme:s(10) })
+        local cols = 3
+        local num_rows = math.ceil(#built_tiles / cols)
+        for r = 0, num_rows - 1 do
+            local row_group = HorizontalGroup:new{ align = "center" }
+            for c = 0, cols - 1 do
+                local idx = r * cols + c + 1
+                local tile_wgt = built_tiles[idx]
+                if tile_wgt then
+                    table.insert(row_group, tile_wgt)
+                else
+                    table.insert(row_group, HorizontalSpan:new{ width = tile_w })
+                end
+                if c < cols - 1 then
+                    table.insert(row_group, HorizontalSpan:new{ width = tile_gap })
+                end
+            end
+            table.insert(content, row_group)
+            if r < num_rows - 1 then
+                table.insert(content, VerticalSpan:new{ width = tile_gap })
+            end
+        end
+    end
+
+    local show_brightness = (settings.qc_show_brightness ~= false) and fl.supported
+    local show_warmth = (settings.qc_show_warmth ~= false) and supports_warmth
+    local show_presets = (settings.qc_show_presets ~= false) and fl.supported
+
+    if show_brightness or show_warmth then
+        table.insert(content, VerticalSpan:new{ width = Theme:s(12) })
+        if show_brightness then
+            table.insert(content, Components.StepSlider{
+                label = "Frontlight Brightness",
+                width = inner_w,
+                value_pct = fl.on and fl.pct or 0,
+                readout = string.format("%d%%", fl.on and fl.pct or 0),
+                on_change = function(new_pct)
+                    Hardware:setBrightnessPct(new_pct)
+                    self:refreshDrawer("fast")
+                end,
+            })
+        end
+        if show_brightness and show_warmth then
+            table.insert(content, VerticalSpan:new{ width = Theme:s(10) })
+        end
+        if show_warmth then
+            table.insert(content, Components.StepSlider{
+                label = "Color Warmth",
+                width = inner_w,
+                value_pct = warmth.pct,
+                readout = string.format("%d%%", warmth.pct),
+                on_change = function(new_pct)
+                    Hardware:setWarmthPct(new_pct)
+                    self:refreshDrawer("fast")
+                end,
+            })
+        end
+    end
+
+    if show_presets then
+        table.insert(content, VerticalSpan:new{ width = Theme:s(12) })
+        local presets = HorizontalGroup:new{
+            align = "center",
+            TextWidget:new{
+                text = "Presets:",
+                face = Theme:small(11),
+                fgcolor = Theme.ink_secondary,
+            },
+            HorizontalSpan:new{ width = Theme:s(8) },
+        }
+        local preset_list = {
+            { id = "daylight", label = "Daylight" },
+            { id = "indoor", label = "Indoor" },
+            { id = "bedtime", label = "Bedtime" },
+            { id = "off", label = "Off" },
+        }
+        for i, p in ipairs(preset_list) do
+            table.insert(presets, Components.PillBadge{
+                text = p.label,
+                font_size = 11,
+                pad_v = 3,
+                pad_h = 9,
+                on_tap = function()
+                    Hardware:applyLightingPreset(p.id)
+                    self:refreshDrawer("fast")
+                end,
+            })
+            if i < #preset_list then
+                table.insert(presets, HorizontalSpan:new{ width = Theme:s(6) })
+            end
+        end
+        table.insert(content, presets)
+    end
+
+    if #built_tiles == 0 and not show_brightness and not show_warmth and not show_presets then
+        table.insert(content, VerticalSpan:new{ width = Theme:s(16) })
+        table.insert(content, CenterContainer:new{
+            dimen = Geom:new{ w = inner_w, h = Theme:s(36) },
+            TextWidget:new{
+                text = "No Quick Controls enabled — tap Customize above.",
+                face = Theme:small(12),
+                fgcolor = Theme.ink_secondary,
+            },
+        })
     end
 
     self.drawer_frame = FrameContainer:new{
@@ -217,23 +299,7 @@ function QuickControls:buildUI()
         color = Theme.ink,
         background = Theme.paper,
         padding = Theme:s(14),
-        VerticalGroup:new{
-            align = "left",
-            header,
-            VerticalSpan:new{ width = Theme:s(8) },
-            LineWidget:new{
-                dimen = Geom:new{ w = inner_w, h = Theme:s(1) },
-                background = Theme.border_light,
-            },
-            VerticalSpan:new{ width = Theme:s(10) },
-            row1,
-            VerticalSpan:new{ width = Theme:s(10) },
-            row2,
-            VerticalSpan:new{ width = Theme:s(12) },
-            sliders,
-            VerticalSpan:new{ width = Theme:s(12) },
-            presets,
-        },
+        content,
     }
 
     self[1] = TopContainer:new{

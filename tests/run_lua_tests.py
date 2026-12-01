@@ -3,14 +3,34 @@ import glob
 import os
 import sys
 
-LUA_DLL_PATH = r"C:\Program Files\obs-studio\bin\64bit\lua51.dll"
+import ctypes.util
+
+def find_lua_lib():
+    candidates = [
+        os.environ.get("LUA_DLL_PATH"),
+        r"C:\Program Files\obs-studio\bin\64bit\lua51.dll",
+        "/usr/lib/x86_64-linux-gnu/liblua5.1.so.0",
+        "/usr/lib/aarch64-linux-gnu/liblua5.1.so.0",
+        "/usr/lib/liblua5.1.so.0",
+        ctypes.util.find_library("lua5.1"),
+        ctypes.util.find_library("lua51"),
+    ]
+    for c in candidates:
+        if c and (os.path.exists(c) or not os.path.isabs(c)):
+            try:
+                ctypes.CDLL(c)
+                return c
+            except OSError:
+                continue
+    return None
+
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 PLUGIN_DIR = os.path.join(PROJECT_ROOT, "paperos.koplugin").replace("\\", "/")
 TESTS_DIR = os.path.join(PROJECT_ROOT, "tests").replace("\\", "/")
 
 
-def init_lua():
-    lua = ctypes.CDLL(LUA_DLL_PATH)
+def init_lua(lib_path):
+    lua = ctypes.CDLL(lib_path)
     lua.luaL_newstate.restype = ctypes.c_void_p
     lua.luaL_openlibs.argtypes = [ctypes.c_void_p]
     lua.luaL_loadfile.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
@@ -69,11 +89,13 @@ def test_integration(lua):
 
 
 def main():
-    if not os.path.exists(LUA_DLL_PATH):
-        print(f"Missing Lua 5.1 DLL at {LUA_DLL_PATH}", file=sys.stderr)
+    lib_path = find_lua_lib()
+    if not lib_path:
+        print("Missing Lua 5.1 shared library (set LUA_DLL_PATH or install liblua5.1)", file=sys.stderr)
         sys.exit(1)
 
-    lua = init_lua()
+    lua = init_lua(lib_path)
+    print(f"Using Lua 5.1 library: {lib_path}")
     print("1. Compiling all paperos.koplugin Lua files...")
     count = test_compile_all_lua(lua)
     print(f"Compiled {count} Lua files cleanly.\n")
