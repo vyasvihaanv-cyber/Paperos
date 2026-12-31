@@ -223,20 +223,19 @@ function M.settingsItems(scope, id)
     local menu = live_menu(scope or "active", false)
     local items = menu_tree(menu)
     if not items then return {} end
-    local Settings = require("modules/settings/koreader_settings")
-    Settings.install()
-    if id then
+    local ok_set, Settings = pcall(require, "modules/settings/koreader_settings")
+    if ok_set and Settings then
+        Settings.install()
+        if id then
+            local item = resolve_item(id, scope or "active")
+            return Settings.copyItems(item and { item } or {}, menu, true)
+        end
+    elseif id then
         local item = resolve_item(id, scope or "active")
-        return Settings.copyItems(item and { item } or {}, menu, true)
+        return item and { item } or {}
     end
     local roots = { _zen_native_owner = menu }
-    local icons = require("common/inline_icon_map")
-    local glyphs = {
-        filemanager_settings = icons.koreader_file_browser,
-        setting = icons.settings, tools = icons.settings_advanced,
-        search = icons.search, main = icons.koreader_menu,
-        navi = icons.koreader_navigation, typeset = icons.koreader_typesetting,
-    }
+    local glyphs = {}
     -- filemanager/reader: callback-only tabs that switch apps (reader = KOReader nightly "open last doc").
     local injected = { zen_ui = true, zen_library_home = true, quicksettings = true,
         app_launcher = true, filemanager = true, reader = true }

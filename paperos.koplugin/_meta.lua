@@ -3,7 +3,7 @@ local plugin_dir = source:match("([^/]+%.koplugin)/_meta%.lua$")
 
 return {
     name = "paperos",
-    version = "2.0.0",
+    version = "2.1.0",
     fullname = "AeraOS",
-    description = "AeraOS — Minimalist paper-and-ink UI for KOReader (based on ZenOS, GPL-3.0)",
+    description = "AeraOS — Custom minimalist e-ink frontend powered by the Zen UI backend (GPL-3.0).",
 }

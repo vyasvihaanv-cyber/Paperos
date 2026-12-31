@@ -24,7 +24,18 @@ function M.install(NetworkMgr)
         if connected and tostring(connected.id) == tostring(network.id) then return network end
         return nil, state
     end
-    local get_ip = require("modules/settings/zen_settings_utils").get_device_ip_address
+    local function get_ip()
+        local ok_nm, NetworkMgr = pcall(require, "ui/network/manager")
+        if ok_nm and NetworkMgr and type(NetworkMgr.getNetworkInterfaceName) == "function" then
+            local f = io.popen("ip -4 addr show " .. tostring(NetworkMgr:getNetworkInterfaceName()) .. " 2>/dev/null")
+            if f then
+                local out = f:read("*a")
+                f:close()
+                return out and out:match("inet%s+(%d+%.%d+%.%d+%.%d+)") or nil
+            end
+        end
+        return nil
+    end
     local time = require("ui/time")
     local function read_state(path)
         local file = io.open(path, "r")

@@ -4,6 +4,7 @@ M.SENTINEL = "__menu_callback"
 M.SUBMENU = "__menu_submenu"
 
 local EXCLUDED_PLUGINS = {
+    paperos = true,
     zenos = true,
     zen_ui = true,
 }

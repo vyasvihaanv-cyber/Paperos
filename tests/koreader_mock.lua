@@ -261,6 +261,10 @@ local UIManager = {
         quit_called = true
     end,
     nextTick = function(_, fn) fn() end,
+    scheduleIn = function() end,
+    unschedule = function() end,
+    tickAfterNext = function(_, fn) if fn then fn() end end,
+    forceRePaint = function() end,
     broadcastEvent = function(_, ev) table.insert(sent_events, ev) end,
     sendEvent = function(_, ev) table.insert(sent_events, ev) end,
 }
@@ -285,12 +289,38 @@ for i = 1, 10 do
 end
 
 local mock_lfs = {
+    currentdir = function() return "/books" end,
+    mkdir = function() return true end,
+    rmdir = function() return true end,
     attributes = function(path, field)
         if path == "/books" or path == "/books/scifi" then
-            return field == "mode" and "directory" or { mode = "directory", modification = 1000 }
+            return field == "mode" and "directory" or (field == "modification" and 1000 or { mode = "directory", modification = 1000 })
         end
         if mock_books[path] then
-            return field == "mode" and "file" or { mode = "file", modification = 2000 }
+            return field == "mode" and "file" or (field == "modification" and 2000 or { mode = "file", modification = 2000, size = 1024 })
+        end
+        local bp = type(path) == "string" and path:match("^(.-)%.sdr/metadata%.epub%.lua$")
+        if bp and mock_books[bp] then
+            if field == "mode" then return "file" end
+            if field == "modification" then return 2000 end
+            if field == "size" then return 128 end
+            return { mode = "file", modification = 2000, size = 128 }
+        end
+        return nil
+    end,
+    symlinkattributes = function(path, field)
+        if path == "/books" or path == "/books/scifi" then
+            return field == "mode" and "directory" or (field == "modification" and 1000 or { mode = "directory", modification = 1000 })
+        end
+        if mock_books[path] then
+            return field == "mode" and "file" or (field == "modification" and 2000 or { mode = "file", modification = 2000, size = 1024 })
+        end
+        local bp = type(path) == "string" and path:match("^(.-)%.sdr/metadata%.epub%.lua$")
+        if bp and mock_books[bp] then
+            if field == "mode" then return "file" end
+            if field == "modification" then return 2000 end
+            if field == "size" then return 128 end
+            return { mode = "file", modification = 2000, size = 128 }
         end
         return nil
     end,
@@ -332,6 +362,63 @@ local executed_dispatcher_actions = {}
 -- Install mocked KOReader modules into package.preload
 local mods = {
     ["gettext"] = function(s) return s end,
+    ["logger"] = { info = function() end, dbg = function() end, warn = function() end, err = function() end },
+    ["ffi/util"] = {
+        realpath = function(p) return p end,
+        getTime = function() return os.time(), 0 end,
+        joinPath = function(a, b) return tostring(a):gsub("/+$", "") .. "/" .. tostring(b):gsub("^/+", "") end,
+        splitFilePathName = function(p)
+            local d, f = tostring(p):match("^(.*)/([^/]*)$")
+            return (d and (d .. "/") or ""), (f or p)
+        end,
+        template = function(s, ...) return s end,
+    },
+    ["util"] = {
+        pathExists = function(p) return mock_lfs.attributes(p) ~= nil end,
+        makePath = function() return true end,
+        splitFilePathName = function(p)
+            local d, f = tostring(p):match("^(.*)/([^/]*)$")
+            return (d and (d .. "/") or ""), (f or p)
+        end,
+        stringStartsWith = function(s, pre) return tostring(s):sub(1, #pre) == pre end,
+        tableDeepCopy = function(t)
+            local function cp(x)
+                if type(x) ~= "table" then return x end
+                local r = {}
+                for k, v in pairs(x) do r[k] = cp(v) end
+                return r
+            end
+            return cp(t)
+        end,
+    },
+    ["json"] = { decode = function() return nil end, encode = function() return "{}" end },
+    ["dump"] = function(v) return tostring(v) end,
+    ["datetime"] = { secondsToClock = function(s) return tostring(s or 0) end },
+    ["ui/time"] = {
+        now = function() return os.time() end,
+        to_ms = function(t) return (t or 0) * 1000 end,
+        s = function(v) return v end,
+        ms = function(v) return (v or 0) / 1000 end,
+    },
+    ["readcollection"] = {
+        coll = {},
+        coll_settings = {},
+        addCollection = function(self, name)
+            self.coll[name] = self.coll[name] or {}
+            self.coll_settings[name] = self.coll_settings[name] or {}
+        end,
+        isFileInCollection = function(self, path, name)
+            return self.coll[name] ~= nil and self.coll[name][path] ~= nil
+        end,
+        addItem = function(self, path, name, attr)
+            self.coll[name] = self.coll[name] or {}
+            self.coll[name][path] = { file = path, attr = attr }
+        end,
+        removeItem = function(self, path, name)
+            if self.coll[name] then self.coll[name][path] = nil end
+        end,
+        write = function() end,
+    },
     ["ffi/blitbuffer"] = {
         COLOR_BLACK = 0x00,
         COLOR_WHITE = 0xFF,
@@ -343,7 +430,11 @@ local mods = {
         new = function(w, h) return make_mock_bb(w, h) end,
     },
     ["device"] = Device,
-    ["datastorage"] = { getSettingsDir = function() return "/tmp/koreader" end },
+    ["datastorage"] = {
+        getSettingsDir = function() return "/tmp/koreader" end,
+        getDataDir = function() return "/tmp/koreader" end,
+        getFullDataDir = function() return "/tmp/koreader" end,
+    },
     ["dispatcher"] = {
         registerAction = function() end,
         getActionList = function()
@@ -366,8 +457,14 @@ local mods = {
             saved_settings[path] = saved_settings[path] or {}
             local store = saved_settings[path]
             return {
+                data = store,
+                file = path,
                 readSetting = function(_, k) return store[k] end,
                 saveSetting = function(_, k, v) store[k] = v end,
+                delSetting = function(_, k) store[k] = nil end,
+                has = function(_, k) return store[k] ~= nil end,
+                isTrue = function(_, k) return store[k] == true end,
+                isNilOrTrue = function(_, k) return store[k] == nil or store[k] == true end,
                 flush = function() end,
             }
         end,
@@ -401,14 +498,37 @@ local mods = {
     ["ui/widget/imagewidget"] = ImageWidget,
     ["ui/widget/progresswidget"] = ProgressWidget,
     ["ui/widget/infomessage"] = InfoMessage,
+    ["ui/widget/filechooser"] = { show_hidden = false },
+    ["ui/widget/booklist"] = { getBookStatus = function() return "reading" end },
+    ["ui/widget/iconwidget"] = Widget:extend{},
+    ["ui/widget/inputdialog"] = Widget:extend{},
+    ["ui/widget/spinwidget"] = Widget:extend{},
+    ["apps/filemanager/filemanager"] = { instance = nil },
+    ["apps/filemanager/filemanagerutil"] = {},
+    ["apps/filemanager/filemanagerbookinfo"] = {},
+    ["apps/cloudstorage/cloudstorage"] = { init = function() end },
     ["docsettings"] = {
         open = function(_, path)
             mock_books[path] = mock_books[path] or {}
             local data = mock_books[path]
             return {
+                data = data,
                 readSetting = function(_, k) return data[k] end,
                 saveSetting = function(_, k, v) data[k] = v end,
+                delSetting = function(_, k) data[k] = nil end,
                 flush = function() end,
+            }
+        end,
+        hasSidecarFile = function(_, path) return mock_books[path] ~= nil end,
+        findSidecarFile = function(_, path)
+            return mock_books[path] and (path .. ".sdr/metadata.epub.lua") or nil
+        end,
+        openSettingsFile = function(sdr_path)
+            local bp = tostring(sdr_path):match("^(.-)%.sdr/")
+            local d = (bp and mock_books[bp]) or {}
+            return {
+                data = d,
+                readSetting = function(_, k) return d[k] end,
             }
         end,
     },
@@ -431,6 +551,8 @@ local mods = {
             { file = "/books/book4.epub", time = 300 },
             { file = "/books/book5.epub", time = 200 },
         },
+        reload = function() end,
+        addItem = function() end,
     },
     ["libs/libkoreader-lfs"] = mock_lfs,
     ["ui/screensaver"] = { setup = function() end },
@@ -978,7 +1100,8 @@ function M.run(plugin_root)
     ls_plugin.shell:openSettingsSubview("device")
     ls_plugin.shell:paintTo(ls_bb, 0, 0)
     local dprops_ls = Hardware:getDeviceProperties(ls_plugin.settings)
-    assert(dprops_ls[1].value == "AeraOS v1.2.5", "OS Shell property must reflect v1.2.5")
+    assert(dprops_ls[1].value == "AeraOS v2.1.0", "OS Shell property must reflect v2.1.0")
+    assert(dprops_ls[2].value == "Zen UI Core", "Backend Engine property must reflect Zen UI Core")
 
     -- 10d. QuickControls 2-pane landscape layout
     local ls_qc = ls_plugin:showQuickControls()
@@ -1074,6 +1197,69 @@ function M.run(plugin_root)
     dirty_calls = {}
     rf_plugin:closeHome()
     assert_last_dirty_full("Closing AeraOS Home shell")
+
+    -- 12. Test Zen UI Backend Integration with Custom AeraOS Frontend
+    assert(meta.version == "2.1.0", "Plugin _meta.lua version must be 2.1.0")
+    assert(pcall(require, "common/ui/zen_button") == false, "Zen UI frontend widget zen_button must not exist")
+    assert(pcall(require, "modules/filebrowser/patches/navbar") == false, "Zen UI frontend navbar patch must not exist")
+    assert(pcall(require, "modules/menu/patches/quick_settings") == false, "Zen UI frontend quick_settings patch must not exist")
+    assert(pcall(require, "modules/settings/zen_settings") == false, "Zen UI frontend zen_settings must not exist")
+
+    local zen_test_plugin = PaperOS:new{ ui = { menu = { registerToMainMenu = function() end } } }
+    zen_test_plugin:setSetting("incognito_mode", true)
+    assert(zen_test_plugin.config and zen_test_plugin.config.features and zen_test_plugin.config.features.incognito_mode == true,
+        "ConfigManager must sync incognito_mode to plugin.config")
+    zen_test_plugin:setSetting("zen_lock_root", false)
+    assert(zen_test_plugin.config.browser_hide_up_folder.lock_home_folder == "off",
+        "ConfigManager must sync zen_lock_root to lock_home_folder")
+
+    local BookStatus = require("common/book_status")
+    local bs4 = BookStatus.getFileStatusData("/books/book4.epub")
+    assert(bs4 and bs4.effective_status == "complete", "BookStatus must report book4.epub as complete")
+    local LibraryDB = require("common/db_library")
+    LibraryDB.invalidateCache()
+    local counts = LibraryDB.getBookCounts(false)
+    assert(counts and (counts.finished or 0) >= 1, "LibraryDB must count finished books from ReadHistory sidecars")
+    local rstats = Data:getReadingStats(30)
+    assert(rstats and rstats.finished_count >= 1, "Data:getReadingStats must reflect LibraryDB finished_count")
+
+    local TBRIndex = require("common/tbr_index")
+    local tbr_before = Data:isTBR("/books/book3.epub", zen_test_plugin.settings)
+    local tbr_after = Data:toggleTBR("/books/book3.epub", zen_test_plugin.settings)
+    assert(tbr_after == (not tbr_before), "toggleTBR must flip TBR state")
+    assert(TBRIndex.isExplicit("/books/book3.epub") == tbr_after, "TBRIndex.isExplicit must stay synced with Data:toggleTBR")
+
+    local q_text, q_idx, q_total = Data:getQuote(50)
+    assert(q_text ~= nil and q_idx == 50 and q_total >= 590, "Data:getQuote must serve from 590+ Zen UI quotes corpus (got " .. tostring(q_total) .. ")")
+
+    Data:clearCache()
+    local mp_thumb = Data:getCoverBlitBuffer("/books/book1.epub", 90, 130, "fit")
+    assert(mp_thumb ~= nil, "Expected cover thumbnail before MemoryPolicy.releaseForReader")
+    local MemoryPolicy = require("common/memory_policy")
+    MemoryPolicy.releaseForReader()
+    assert(#Data._cover_order == 0 and mp_thumb._freed == true, "MemoryPolicy.releaseForReader must clear and free Data cover cache")
+
+    local BatteryStats = require("common/battery_stats")
+    local WifiState = require("common/wifi_state")
+    local Bluetooth = require("modules/menu/bluetooth/bluetooth")
+    pcall(BatteryStats.snapshot, true, true)
+    pcall(WifiState.get)
+    assert(type(Hardware:getBatteryStats().drain) == "string", "Hardware:getBatteryStats must run cleanly with BatteryStats")
+    assert(type(Hardware:isWifiOn()) == "boolean", "Hardware:isWifiOn must run cleanly with WifiState")
+    assert(type(Bluetooth.isAvailable) == "function", "Zen UI Bluetooth module must expose isAvailable")
+
+    local MenuHost = require("modules/menu/app_launcher/menu_host")
+    local opened_host = MenuHost.show({
+        title = "Storefront Submenu",
+        item_table = {
+            { text = "Refresh Catalog", callback = function() end },
+        },
+    })
+    assert(opened_host == true, "MenuHost.show must succeed inside AeraOS")
+    zen_test_plugin.shell:paintTo({}, 0, 0)
+    assert(zen_test_plugin.shell.settings_subview == "plugin_detail", "MenuHost.show must open AeraOS plugin_detail view")
+    assert(has_text(zen_test_plugin.shell[1], "Refresh Catalog"), "plugin_detail must render MenuHost item_table")
+    zen_test_plugin:closeHome()
 
     print("ALL LUA INTEGRATION TESTS PASSED")
 end

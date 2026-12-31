@@ -1,12 +1,13 @@
 local MAX_LENGTH = 4096
-local ffi = require("ffi")
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi then ffi = nil end
 
-if ffi.os ~= "Windows" then
+if ffi and ffi.os ~= "Windows" then
     pcall(ffi.cdef, "int chmod(const char *path, unsigned int mode);")
 end
 
 local function restrict_file(path)
-    if ffi.os == "Windows" or ffi.C.chmod(path, 384) == 0 then return true end
+    if not ffi or ffi.os == "Windows" or ffi.C.chmod(path, 384) == 0 then return true end
     return nil, "could not restrict credential file permissions"
 end
 
@@ -17,7 +18,7 @@ local function clean(value)
 end
 
 local function replace_file(source, destination)
-    if ffi.os ~= "Windows" then return os.rename(source, destination) end
+    if not ffi or ffi.os ~= "Windows" then return os.rename(source, destination) end
     pcall(ffi.cdef, [[
         int MultiByteToWideChar(unsigned int code_page, unsigned long flags,
             const char *source, int source_length, wchar_t *destination,

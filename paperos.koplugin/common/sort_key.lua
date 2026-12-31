@@ -34,11 +34,11 @@ end
 return function(value)
     local text = tostring(value or "")
     if not text:find("[\128-\255]") then return text:lower() end
-    local Utf8Proc = require("ffi/utf8proc")
-    if not select(2, Utf8Proc.count(text)) then return text:lower() end
+    local ok_utf, Utf8Proc = pcall(require, "ffi/utf8proc")
+    if not ok_utf or not Utf8Proc or not select(2, Utf8Proc.count(text)) then return text:lower() end
     local latin = false
     return (Utf8Proc.lowercase(text):gsub(UTF8_CHAR, function(char)
-        if latin and char >= "\u{0300}" and char <= "\u{036F}" then return "" end
+        if latin and char >= "\204\128" and char <= "\205\175" then return "" end
         local folded = folds[char] or char
         latin = folded:match("^[a-z]$") ~= nil
         return folded

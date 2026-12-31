@@ -1,4 +1,5 @@
-local ffi = require("ffi")
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi then ffi = nil end
 local json = require("json")
 local logger = require("common/zen_logger").new("metadata_http")
 

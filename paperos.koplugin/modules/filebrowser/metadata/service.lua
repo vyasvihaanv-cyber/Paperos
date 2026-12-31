@@ -727,8 +727,7 @@ function M.refreshLibrary(file_manager, file)
                     and type(BookInfoManager.extractBookInfo) == "function" then
                 local height = math.floor(require("device").screen:getHeight() * 0.30)
                 pcall(BookInfoManager.extractBookInfo, BookInfoManager, file, {
-                    max_cover_w = math.floor(height
-                        * require("common/cover_utils").getRatio()),
+                    max_cover_w = math.floor(height * (2 / 3)),
                     max_cover_h = height,
                 })
             end

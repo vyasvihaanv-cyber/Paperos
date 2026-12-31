@@ -1,4 +1,3 @@
-local Accent = require("common/ui/accent")
 local M = {}
 
 local OPTICAL_ICON_SCALES = {
@@ -554,7 +553,6 @@ function M.getBadgeColor(config)
     if r then
         return Blitbuffer.ColorRGB32(r, g, b, 255)
     end
-    if Accent.isEnabled(config) then return Accent.color(config) end
     return Blitbuffer.COLOR_BLACK
 end
 
@@ -562,9 +560,6 @@ end
 function M.isBadgeDark(config)
     local r, g, b = get_badge_rgb(config)
     if r then return r == 0 and g == 0 and b == 0 end
-    if Accent.isEnabled(config) then
-        return Accent.foreground(config) == require("ffi/blitbuffer").COLOR_WHITE
-    end
     return true
 end
 
@@ -579,7 +574,7 @@ end
 
 --- Return a canonical UI label without changing compatibility icon IDs.
 function M.getIconDisplayName(name)
-    return name == "zen_ui" and "ZenOS" or name
+    return name == "zen_ui" and "AeraOS" or name
 end
 
 --- Build the combined {name, file} icon list for the icon picker.
@@ -590,6 +585,8 @@ end
 function M.getIconPickerList(plugin_root, excluded)
     local ok, lfs = pcall(require, "libs/libkoreader-lfs")
     if not ok or not lfs then return {} end
+    local ok_packs, icon_packs = pcall(require, "common/icon_packs")
+    if not ok_packs or not icon_packs then return {} end
     local seen = {}
     local all  = {}
     local function addDir(dir, filter, allow)
@@ -612,7 +609,6 @@ function M.getIconPickerList(plugin_root, excluded)
             all[#all + 1] = item
         end
     end
-    local icon_packs = require("common/icon_packs")
     local dirs = icon_packs.getPickerDirectories(plugin_root)
     local active_pack_dir = icon_packs.getActivePackDirectory()
     for _i, dir in ipairs(dirs) do

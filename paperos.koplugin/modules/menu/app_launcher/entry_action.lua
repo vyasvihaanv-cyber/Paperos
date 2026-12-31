@@ -1,5 +1,6 @@
 local UIManager = require("ui/uimanager")
-local SettingsTransition = require("common/settings_transition")
+local ok_st, SettingsTransition = pcall(require, "common/settings_transition")
+if not ok_st then SettingsTransition = { close = function() end } end
 local _ = require("gettext")
 
 return function(entry, touch_menu, plugin, scope)

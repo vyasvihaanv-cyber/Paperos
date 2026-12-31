@@ -1,9 +1,17 @@
 local defaults = require("config/defaults")
-local HomePresets = require("modules/filebrowser/patches/home/home_presets")
+local HomePresets = {
+    defaultHomePage = function()
+        return { goals = { daily_pages_target = 30, daily_time_target_min = 30, period = "daily", metric = "time" } }
+    end,
+    normalizeStripConfig = function() return false end,
+    normalizeFeaturedConfig = function() return false end,
+    normalizeLayoutGrid = function() return false end,
+    applyMosaicTitlesToStrips = function() end,
+}
 local PresetStore = require("config/preset_store")
 local HardcoverToken = require("config/hardcover_token")
 local GoogleBooksKey = require("config/google_books_key")
-local HomeQuotes = require("modules/filebrowser/patches/home/home_quotes")
+local HomeQuotes = require("modules/quotes/home_quotes")
 local utils = require("common/utils")
 local FontLanguage = require("common/font_language")
 local LibraryFontPath = require("common/library_font_path")
@@ -951,9 +959,12 @@ local function migrate_launcher_book_info(cfg)
     if launcher.book_details_order == nil and launcher.book_details_enabled == nil then return false end
     cfg.reader_controls = type(cfg.reader_controls) == "table" and cfg.reader_controls or {}
     if cfg.reader_controls.book_info == nil then
-        cfg.reader_controls.book_info = require("modules/menu/reader_controls/book_info").normalize{
-            order = launcher.book_details_order, enabled = launcher.book_details_enabled,
-        }
+        local ok_bi, bi = pcall(require, "modules/menu/reader_controls/book_info")
+        if ok_bi and bi and type(bi.normalize) == "function" then
+            cfg.reader_controls.book_info = bi.normalize{
+                order = launcher.book_details_order, enabled = launcher.book_details_enabled,
+            }
+        end
     end
     launcher.book_details_order, launcher.book_details_enabled = nil, nil
     Store.save(launcher)
@@ -1126,8 +1137,8 @@ local function migrate_changed_defaults(cfg)
     end
 
     if cfg._meta.reader_vertical_margins_migrated ~= true then
-        local ReaderDefaults = require("common/reader_defaults")
-        if ReaderDefaults.isZenPreset(PresetStore.getActivePreset("reader")) then
+        local ok_rd, ReaderDefaults = pcall(require, "common/reader_defaults")
+        if ok_rd and ReaderDefaults and ReaderDefaults.isZenPreset(PresetStore.getActivePreset("reader")) then
             local g = rawget(_G, "G_reader_settings")
             if g then
                 g:saveSetting("copt_t_page_margin", ReaderDefaults.DEFAULT_VERTICAL_MARGIN)
@@ -1268,7 +1279,9 @@ local function migrate_changed_defaults(cfg)
     -- Monochrome active tab renders gray from partial fill opacity or custom colors; force solid black once.
     if cfg._meta.navbar_bw_fill_solid_migrated ~= true then
         local Device = require("device")
-        if Device.screen and not require("common/ui/accent").isSupported()
+        local ok_acc, Accent = pcall(require, "common/ui/accent")
+        local accent_supported = ok_acc and Accent and Accent.isSupported and Accent.isSupported()
+        if Device.screen and not accent_supported
                 and type(cfg.navbar) == "table" then
             cfg.navbar.active_tab_color = { 0, 0, 0 }
             cfg.navbar.outlined_color = { 0, 0, 0 }
@@ -1359,7 +1372,8 @@ function M.load()
     local migrated_group, migrated_owned
     stored, migrated_group = migrate_legacy_group_view_keys(stored)
     stored, migrated_owned = migrate_legacy_owned_keys(stored)
-    local migrated_page_browser_tabs = require("modules/reader/page_browser_tabs").migrate(stored)
+    local ok_pbt, pbt = pcall(require, "modules/reader/page_browser_tabs")
+    local migrated_page_browser_tabs = ok_pbt and pbt and pbt.migrate and pbt.migrate(stored) or false
     local cfg = merged_with_defaults(stored)
     local installed_plugins = PluginScan.installed()
     local installed_plugins_changed = installed_plugins ~= nil

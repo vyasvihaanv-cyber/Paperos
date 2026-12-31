@@ -1,7 +1,7 @@
 local DataStorage = require("datastorage")
 local Device = require("device")
 local lfs = require("libs/libkoreader-lfs")
-local sqlite3 = require("lua-ljsqlite3/init")
+local ok_sq3, sqlite3 = pcall(require, "lua-ljsqlite3/init")
 local logger = require("common/zen_logger").new("docprops_cache")
 
 local M = {}
@@ -16,6 +16,7 @@ function M.close()
 end
 
 local function open_db()
+    if not ok_sq3 or not sqlite3 then return nil end
     if db then return db end
     if verified and not lfs.attributes(DB_PATH, "mode") then verified = nil end
     db = sqlite3.open(DB_PATH)
@@ -24,7 +25,7 @@ local function open_db()
         local check = db:exec("PRAGMA quick_check(1)")[1][1]
         if check ~= "ok" then error("ljsqlite3[corrupt] " .. tostring(check)) end
     end
-    local mode = Device:canUseWAL() and "WAL" or "TRUNCATE"
+    local mode = (Device.canUseWAL and Device:canUseWAL()) and "WAL" or "TRUNCATE"
     mode = db:exec("PRAGMA journal_mode = " .. mode)[1][1]
     -- WAL/NORMAL keeps a rebuildable cache consistent without syncing every insert.
     db:exec("PRAGMA synchronous = " .. (mode == "wal" and "NORMAL" or "FULL"))
@@ -87,13 +88,16 @@ local function preserve_corrupt_db()
 end
 
 local function attempt(callback)
+    local conn = open_db()
+    if not conn then return true, nil end
     in_operation = true
-    local ok, result = pcall(function() return callback(open_db()) end)
+    local ok, result = pcall(function() return callback(conn) end)
     in_operation = nil
     return ok, result
 end
 
 function M.withDB(callback)
+    if not ok_sq3 or not sqlite3 then return nil end
     -- Let the enclosing transaction recover and retry all its operations together.
     if in_operation then return callback(db) end
     local ok, result = attempt(callback)

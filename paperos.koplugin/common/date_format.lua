@@ -1,4 +1,5 @@
-local BaseUtil = require("ffi/util")
+local ok_bu, BaseUtil = pcall(require, "ffi/util")
+if not ok_bu then BaseUtil = {} end
 local _ = require("gettext")
 
 local M = {}

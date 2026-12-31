@@ -146,7 +146,9 @@ function M.label(controls, entry)
         return M.statusLabel(entry.status) or _("Custom")
     end
     if entry.type == "folder" or entry.type == "folder_shortcut" then
-        return require("common/library_destination").folderLabel(entry.folder)
+        local ok_ld, ld = pcall(require, "common/library_destination")
+        if ok_ld and ld and ld.folderLabel then return ld.folderLabel(entry.folder) end
+        return entry.folder and tostring(entry.folder):match("([^/]+)/?$") or _("Folder")
     end
     if entry.type == "plugin" then return entry.plugin_title or _("Plugin") end
     if entry.type == "koreader_menu" then
@@ -186,12 +188,18 @@ function M.execute(entry, plugin)
     end
     if (entry.type == "folder" or entry.type == "folder_shortcut")
             and type(entry.folder) == "string" then
-        return require("common/dispatch_action").onShowZenUIFolder(
-            plugin or rawget(_G, "__ZEN_UI_PLUGIN"), entry.folder) == true
+        local p = plugin or rawget(_G, "__AERAOS_PLUGIN") or rawget(_G, "__ZEN_UI_PLUGIN")
+        if p and p.showHome then
+            local shell = p:showHome("library")
+            if shell and shell.enterLibraryFolder then
+                shell:enterLibraryFolder(entry.folder)
+                return true
+            end
+        end
+        return false
     end
     if entry.type == "tag" and type(entry.tag) == "string" then
-        return require("common/dispatch_action").onShowZenUITag(
-            plugin or rawget(_G, "__ZEN_UI_PLUGIN"), entry.tag) == true
+        return false
     end
     if entry.action and next(entry.action) then
         local ok, Dispatcher = pcall(require, "dispatcher")

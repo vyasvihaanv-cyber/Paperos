@@ -974,7 +974,9 @@ function M.showOrder(options)
             deferred_parent = settings_resume.deferred_parent,
         }
     end
-    require("common/ui/zen_arrange_list").show{
+    local ok_al, ArrangeList = pcall(require, "common/ui/zen_arrange_list")
+    if not ok_al or not ArrangeList then return false end
+    ArrangeList.show{
         title = _("Order"),
         item_table = items,
         plugin = options.plugin,

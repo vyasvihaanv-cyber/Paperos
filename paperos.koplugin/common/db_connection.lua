@@ -3,7 +3,7 @@
 -- Centralises path resolution and connection management so that each
 -- database module (db_stats, db_library, …) does not duplicate this logic.
 
-local SQ3 = require("lua-ljsqlite3/init")
+local ok_sq3, SQ3 = pcall(require, "lua-ljsqlite3/init")
 local logger = require("common/zen_logger").new("db_connection")
 
 local M = {}
@@ -26,6 +26,7 @@ end
 
 -- Returns true when a readable SQLite file exists at path.
 function M.isAvailable(path)
+    if not ok_sq3 or not SQ3 then return false end
     local lfs = require("libs/libkoreader-lfs")
     return lfs.attributes(path, "mode") == "file"
 end
@@ -33,6 +34,9 @@ end
 -- Opens a SQLite connection to path.
 -- Returns (conn, nil) on success, (nil, errmsg) on failure.
 function M.open(path)
+    if not ok_sq3 or not SQ3 then
+        return nil, "lua-ljsqlite3 unavailable"
+    end
     if not M.isAvailable(path) then
         return nil, "file not found: " .. tostring(path)
     end

@@ -6,7 +6,10 @@ local function apply_night_mode_schedule()
     --]]
 
     local UIManager = require("ui/uimanager")
-    local getFullRefreshMode = require("common/ui/refresh")
+    local function getFullRefreshMode()
+        local g = rawget(_G, "G_reader_settings")
+        return (g and type(g.isTrue) == "function" and g:isTrue("avoid_flashing_ui")) and "ui" or "full"
+    end
     local Device    = require("device")
     local Screen    = Device.screen
 

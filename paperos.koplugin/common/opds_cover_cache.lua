@@ -1,6 +1,13 @@
 local DataStorage = require("datastorage")
 local lfs = require("libs/libkoreader-lfs")
-local md5 = require("ffi/sha2").md5
+local ok_sha, sha2 = pcall(require, "ffi/sha2")
+local md5 = (ok_sha and sha2 and sha2.md5) or function(s)
+    local h = 2166136261
+    for i = 1, #s do
+        h = (h * 16777619 + s:byte(i)) % 4294967296
+    end
+    return string.format("%08x", h)
+end
 local util = require("util")
 
 local M = { MAX_BYTES = 32 * 1024 * 1024, MAX_AGE = 24 * 60 * 60 }

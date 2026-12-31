@@ -1,6 +1,12 @@
 local DocSettings = require("docsettings")
 local BookNote = require("modules/reader/book_note")
-local References = require("modules/reader/references")
+local ok_ref, References = pcall(require, "modules/reader/references")
+if not ok_ref or type(References) ~= "table" then
+    References = {
+        pins = function() return {} end,
+        storedLocations = function() return {} end,
+    }
+end
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 

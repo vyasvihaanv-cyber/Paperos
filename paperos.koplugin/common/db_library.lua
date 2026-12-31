@@ -21,7 +21,7 @@
 local logger = require("common/zen_logger").new("db_library")
 local paths = require("common/paths")
 local lfs = require("libs/libkoreader-lfs")
-local Rakuyomi = require("modules/filebrowser/patches/rakuyomi")
+local OptionalProvider = require("common/optional_provider")
 
 local LibraryDB = {}
 
@@ -141,7 +141,7 @@ function LibraryDB.getBookCounts(exclude_cbz_cbr)
                             local status = summary.status
                             if status == "complete"
                                     and (file:lower():sub(-4) ~= ".cbz"
-                                        or not Rakuyomi.isChapterFile(file)) then
+                                        or OptionalProvider.call("modules/filebrowser/patches/rakuyomi", "isChapterFile", file) ~= true) then
                                 counts.finished = counts.finished + 1
                                 local modified = summary.modified
                                 if type(modified) == "string" then

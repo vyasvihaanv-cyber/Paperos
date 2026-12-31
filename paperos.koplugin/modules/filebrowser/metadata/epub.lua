@@ -1,15 +1,18 @@
 -- OPF editing is adapted from Rebind (MIT); see LICENSES.md.
 
-local Archiver = require("ffi/archiver")
-local ffi = require("ffi")
-local ffiutil = require("ffi/util")
+local ok_ar, Archiver = pcall(require, "ffi/archiver")
+if not ok_ar then Archiver = nil end
+local ok_ffi, ffi = pcall(require, "ffi")
+if not ok_ffi then ffi = nil end
+local ok_fu, ffiutil = pcall(require, "ffi/util")
+if not ok_fu then ffiutil = nil end
 local json = require("json")
 local lfs = require("libs/libkoreader-lfs")
 local XML = require("modules/filebrowser/metadata/vendor/slaxdom")
 
 local M = {}
-local NATIVE_WINDOWS = ffi.os == "Windows"
-local HAS_CHMOD = not NATIVE_WINDOWS
+local NATIVE_WINDOWS = ffi and ffi.os == "Windows" or false
+local HAS_CHMOD = ffi ~= nil and not NATIVE_WINDOWS
 
 if HAS_CHMOD then
     pcall(ffi.cdef, "int chmod(const char *path, mode_t mode);")

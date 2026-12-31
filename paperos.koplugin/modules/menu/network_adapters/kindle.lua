@@ -1,4 +1,5 @@
-local ffiutil = require("ffi/util")
+local ok_fu, ffiutil = pcall(require, "ffi/util")
+if not ok_fu then ffiutil = {} end
 local UIManager = require("ui/uimanager")
 local logger = require("common/zen_logger").new("kindle_network_adapter")
 

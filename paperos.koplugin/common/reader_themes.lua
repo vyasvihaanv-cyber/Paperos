@@ -1,6 +1,10 @@
 local UIManager = require("ui/uimanager")
-local getFullRefreshMode = require("common/ui/refresh")
-local cre_inverts_colors = (require("version"):getNormalizedCurrentVersion() or 0) >= 202607000000
+local function getFullRefreshMode()
+    local g = rawget(_G, "G_reader_settings")
+    return (g and type(g.isTrue) == "function" and g:isTrue("avoid_flashing_ui")) and "ui" or "full"
+end
+local ok_ver, version = pcall(require, "version")
+local cre_inverts_colors = ok_ver and version and ((version:getNormalizedCurrentVersion() or 0) >= 202607000000) or false
 
 local M = {}
 
